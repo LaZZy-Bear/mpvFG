@@ -91,7 +91,7 @@ lsfg_plan lsfg_pacer_plan_paced(lsfg_pacer *p, size_t capacity, int multiplier, 
     lsfg_plan none = {0, 0};
     if (multiplier < 2) multiplier = 2;
     if (multiplier > 4) multiplier = 4;
-    size_t max_gen = target_rate ? 3 : (size_t)(multiplier - 1);   // Settings::FrameGenMaxGenerations
+    size_t max_gen = target_rate ? capacity : (size_t)(multiplier - 1);   // Settings::FrameGenMaxGenerations
     size_t ceiling = zmin(capacity, max_gen);
     if (!ceiling) { lsfg_pacer_reset(p); return none; }
     size_t previous_generations = p->issued; p->issued = 0;

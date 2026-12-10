@@ -41,7 +41,7 @@ static void lsfg_poll_conf(void) {
         if (sscanf(line, "fsr=%d", &val) == 1)        atomic_store(&g_fsr, val ? 1 : 0);
         if (sscanf(line, "sharp=%d", &val) == 1)      atomic_store(&g_sharp, val < 0 ? 0 : (val > 100 ? 100 : val));
         if (sscanf(line, "sub_shield=%d", &val) == 1) atomic_store(&g_sub_shield, val < 0 ? 0 : (val > 2 ? 2 : val));
-        if (sscanf(line, "mult=%d", &val) == 1)       atomic_store(&g_mult, val < 2 ? 2 : (val > 4 ? 4 : val));
+        if (sscanf(line, "mult=%d", &val) == 1)       atomic_store(&g_mult, val < 2 ? 2 : (val > 5 ? 5 : val));
         if (sscanf(line, "target=%d", &val) == 1)     atomic_store(&g_target, val < 0 ? 0 : val);
         if (sscanf(line, "scale=%d", &val) == 1)      atomic_store(&g_scale, val < 35 ? 35 : (val > 100 ? 100 : val));
         if (sscanf(line, "hz=%d", &val) == 1)         atomic_store(&g_hz, val < 60 ? 60 : (val > 240 ? 240 : val));

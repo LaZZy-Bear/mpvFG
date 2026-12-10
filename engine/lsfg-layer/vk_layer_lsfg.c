@@ -69,7 +69,7 @@ Java_is_xyz_mpv_MPVLib_setLsfgConfig(JNIEnv *env, jclass clazz, jboolean on, jin
     (void)env; (void)clazz;
     ensure_settings();
     atomic_store(&g_on, on ? 1 : 0);
-    atomic_store(&g_mult, mult < 2 ? 2 : (mult > 4 ? 4 : mult));
+    atomic_store(&g_mult, mult < 2 ? 2 : (mult > 5 ? 5 : mult));
     atomic_store(&g_target, target < 0 ? 0 : target);
     atomic_store(&g_flow, flow < 20 ? 20 : (flow > 100 ? 100 : flow));
 }

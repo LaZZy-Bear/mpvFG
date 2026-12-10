@@ -38,6 +38,7 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
 .super Landroid/app/Activity;
 .implements Landroid/view/View$OnClickListener;
 .implements Landroid/widget/SeekBar$OnSeekBarChangeListener;
+.implements Landroid/content/DialogInterface$OnClickListener;
 
 .field private static sHost:Landroid/app/Activity;
 .field private static sLastOpen:J
@@ -59,7 +60,8 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
 
 .field private swOn:Landroid/widget/Switch;
 .field private spAlgo:Landroid/widget/Spinner;
-.field private spFps:Landroid/widget/Spinner;
+.field private spMult:Landroid/widget/Spinner;
+.field private spTarget:Landroid/widget/Spinner;
 .field private spHz:Landroid/widget/Spinner;
 .field private sbScale:Landroid/widget/SeekBar;
 .field private tvScale:Landroid/widget/TextView;
@@ -76,6 +78,7 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
 .field private sbSmooth:Landroid/widget/SeekBar;
 .field private tvSmooth:Landroid/widget/TextView;
 .field private swLog:Landroid/widget/Switch;
+.field private etConf:Landroid/widget/EditText;
 
 .method public constructor <init>()V
     .locals 0
@@ -587,22 +590,40 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
     const-string v2, "\n"
     invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    iget-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spFps:Landroid/widget/Spinner;
+    const-string v2, "mult="
+    invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    iget-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spMult:Landroid/widget/Spinner;
     invoke-virtual {{v2}}, Landroid/widget/Spinner;->getSelectedItemPosition()I
     move-result v2
+    add-int/lit8 v2, v2, 0x2
+    invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    const-string v2, "\n"
+    invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    const-string v2, "target="
+    invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    iget-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spTarget:Landroid/widget/Spinner;
+    invoke-virtual {{v2}}, Landroid/widget/Spinner;->getSelectedItemPosition()I
+    move-result v2
+    if-nez v2, :cond_tg1
+    const/4 v3, 0x0
+    goto :cond_tg_end
+    :cond_tg1
     const/4 v3, 0x1
-    if-ne v2, v3, :cond_fps2
-    const-string v3, "mult=3\ntarget=60\n"
-    goto :cond_fps_end
-    :cond_fps2
+    if-ne v2, v3, :cond_tg2
+    const/16 v3, 0x3c
+    goto :cond_tg_end
+    :cond_tg2
     const/4 v3, 0x2
-    if-ne v2, v3, :cond_fps0
-    const-string v3, "mult=3\ntarget=0\n"
-    goto :cond_fps_end
-    :cond_fps0
-    const-string v3, "mult=2\ntarget=0\n"
-    :cond_fps_end
-    invoke-virtual {{v1, v3}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    if-ne v2, v3, :cond_tg3
+    const/16 v3, 0x5a
+    goto :cond_tg_end
+    :cond_tg3
+    const/16 v3, 0x78
+    :cond_tg_end
+    invoke-virtual {{v1, v3}}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+    const-string v2, "\n"
+    invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     const-string v2, "hz="
     invoke-virtual {{v1, v2}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
@@ -774,17 +795,35 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
     invoke-virtual {{v0, v2}}, Landroid/widget/Spinner;->setSelection(I)V
 
     iget v1, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fMult:I
+    add-int/lit8 v2, v1, -0x2
+    if-gez v2, :cond_sm_hi
     const/4 v2, 0x0
+    :cond_sm_hi
     const/4 v0, 0x3
-    if-lt v1, v0, :cond_sf_set
+    if-le v2, v0, :cond_sm_set
+    const/4 v2, 0x3
+    :cond_sm_set
+    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spMult:Landroid/widget/Spinner;
+    invoke-virtual {{v0, v2}}, Landroid/widget/Spinner;->setSelection(I)V
+
     iget v1, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fTarget:I
-    if-lez v1, :cond_sf2
+    if-gtz v1, :cond_st1
+    const/4 v2, 0x0
+    goto :cond_st_set
+    :cond_st1
+    const/16 v3, 0x3c
+    if-gt v1, v3, :cond_st2
     const/4 v2, 0x1
-    goto :cond_sf_set
-    :cond_sf2
+    goto :cond_st_set
+    :cond_st2
+    const/16 v3, 0x5a
+    if-gt v1, v3, :cond_st3
     const/4 v2, 0x2
-    :cond_sf_set
-    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spFps:Landroid/widget/Spinner;
+    goto :cond_st_set
+    :cond_st3
+    const/4 v2, 0x3
+    :cond_st_set
+    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spTarget:Landroid/widget/Spinner;
     invoke-virtual {{v0, v2}}, Landroid/widget/Spinner;->setSelection(I)V
 
     iget v1, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fHz:I
@@ -1080,20 +1119,43 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
     move-result-object v5
     iput-object v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spAlgo:Landroid/widget/Spinner;
 
+    const/4 v4, 0x4
     new-array v5, v4, [Ljava/lang/String;
     const/4 v6, 0x0
-    const-string v7, "2x (48 fps)"
+    const-string v7, "2x"
     aput-object v7, v5, v6
     const/4 v6, 0x1
-    const-string v7, "3x -> 60 fps (Target)"
+    const-string v7, "3x"
     aput-object v7, v5, v6
     const/4 v6, 0x2
-    const-string v7, "3x (72 fps)"
+    const-string v7, "4x"
     aput-object v7, v5, v6
-    const-string v6, "Frame Rate Multiplier"
+    const/4 v6, 0x3
+    const-string v7, "5x"
+    aput-object v7, v5, v6
+    const-string v6, "Frame Rate Multiplier (mult)"
     invoke-direct {{p0, v2, v6, v5}}, Lcom/svp/mpvfg/FgSettingsActivity;->mkSpinner(Landroid/widget/LinearLayout;Ljava/lang/String;[Ljava/lang/String;)Landroid/widget/Spinner;
     move-result-object v5
-    iput-object v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spFps:Landroid/widget/Spinner;
+    iput-object v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spMult:Landroid/widget/Spinner;
+
+    const/4 v4, 0x4
+    new-array v5, v4, [Ljava/lang/String;
+    const/4 v6, 0x0
+    const-string v7, "Off (Use Multiplier)"
+    aput-object v7, v5, v6
+    const/4 v6, 0x1
+    const-string v7, "60 fps"
+    aput-object v7, v5, v6
+    const/4 v6, 0x2
+    const-string v7, "90 fps"
+    aput-object v7, v5, v6
+    const/4 v6, 0x3
+    const-string v7, "120 fps"
+    aput-object v7, v5, v6
+    const-string v6, "Target FPS (target)"
+    invoke-direct {{p0, v2, v6, v5}}, Lcom/svp/mpvfg/FgSettingsActivity;->mkSpinner(Landroid/widget/LinearLayout;Ljava/lang/String;[Ljava/lang/String;)Landroid/widget/Spinner;
+    move-result-object v5
+    iput-object v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spTarget:Landroid/widget/Spinner;
 
     const/4 v4, 0x4
     new-array v5, v4, [Ljava/lang/String;
@@ -1268,8 +1330,169 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
     invoke-virtual {{v4, v5, v6, v6, v6}}, Landroid/widget/LinearLayout$LayoutParams;->setMargins(IIII)V
     invoke-virtual {{v8, v3, v4}}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
 
+    const-string v3, "Edit lsfg.conf (Text Editor)"
+    const/16 v4, 0x68
+    const v5, {C_BADGE_BG}
+    const v6, {C_BADGE_TX}
+    const v7, {C_ACCENT}
+    move-object v2, p0
+    invoke-direct/range {{v2 .. v7}}, Lcom/svp/mpvfg/FgSettingsActivity;->mkBtn(Ljava/lang/String;IIII)Landroid/widget/Button;
+    move-result-object v3
+    new-instance v4, Landroid/widget/LinearLayout$LayoutParams;
+    const/4 v5, -0x1
+    const/4 v6, -0x2
+    invoke-direct {{v4, v5, v6}}, Landroid/widget/LinearLayout$LayoutParams;-><init>(II)V
+    const/16 v5, 0xa
+    invoke-direct {{p0, v5}}, Lcom/svp/mpvfg/FgSettingsActivity;->dp(I)I
+    move-result v5
+    const/4 v6, 0x0
+    invoke-virtual {{v4, v6, v5, v6, v6}}, Landroid/widget/LinearLayout$LayoutParams;->setMargins(IIII)V
+    invoke-virtual {{v1, v3, v4}}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
     invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->syncViewsFromState()V
     invoke-virtual {{p0, v0}}, Landroid/app/Activity;->setContentView(Landroid/view/View;)V
+    return-void
+.end method
+
+.method protected onResume()V
+    .locals 0
+    invoke-super {{p0}}, Landroid/app/Activity;->onResume()V
+    invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->loadConfig()V
+    invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->syncViewsFromState()V
+    return-void
+.end method
+
+.method private openConfExternal()V
+    .locals 7
+    new-instance v0, Ljava/io/File;
+    const-string v1, "/sdcard/mpv/lsfg.conf"
+    invoke-direct {{v0, v1}}, Ljava/io/File;-><init>(Ljava/lang/String;)V
+    invoke-virtual {{v0}}, Ljava/io/File;->exists()Z
+    move-result v1
+    if-nez v1, :cond_file_ok
+    invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->saveConfig()V
+    :cond_file_ok
+
+    new-instance v1, Ljava/lang/StringBuilder;
+    invoke-direct {{v1}}, Ljava/lang/StringBuilder;-><init>()V
+    :try_start_rd
+    new-instance v2, Ljava/io/BufferedReader;
+    new-instance v3, Ljava/io/FileReader;
+    invoke-direct {{v3, v0}}, Ljava/io/FileReader;-><init>(Ljava/io/File;)V
+    invoke-direct {{v2, v3}}, Ljava/io/BufferedReader;-><init>(Ljava/io/Reader;)V
+    :loop_rd
+    invoke-virtual {{v2}}, Ljava/io/BufferedReader;->readLine()Ljava/lang/String;
+    move-result-object v3
+    if-eqz v3, :done_rd
+    invoke-virtual {{v1, v3}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    const-string v3, "\n"
+    invoke-virtual {{v1, v3}}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    goto :loop_rd
+    :done_rd
+    invoke-virtual {{v2}}, Ljava/io/BufferedReader;->close()V
+    :try_end_rd
+    .catch Ljava/lang/Throwable; {{:try_start_rd .. :try_end_rd}} :catch_rd
+    :catch_rd
+
+    new-instance v2, Landroid/widget/EditText;
+    invoke-direct {{v2, p0}}, Landroid/widget/EditText;-><init>(Landroid/content/Context;)V
+    invoke-virtual {{v1}}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v3
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setText(Ljava/lang/CharSequence;)V
+    sget-object v3, Landroid/graphics/Typeface;->MONOSPACE:Landroid/graphics/Typeface;
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setTypeface(Landroid/graphics/Typeface;)V
+    const/high16 v3, 0x41500000
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setTextSize(F)V
+    const v3, {C_LABEL}
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setTextColor(I)V
+    const v3, {C_INPUT}
+    const v4, {C_INPUT_STR}
+    const/16 v5, 0xa
+    invoke-direct {{p0, v3, v4, v5}}, Lcom/svp/mpvfg/FgSettingsActivity;->mkBox(III)Landroid/graphics/drawable/GradientDrawable;
+    move-result-object v3
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setBackground(Landroid/graphics/drawable/Drawable;)V
+    const/16 v3, 0xc
+    invoke-direct {{p0, v3}}, Lcom/svp/mpvfg/FgSettingsActivity;->dp(I)I
+    move-result v3
+    invoke-virtual {{v2, v3, v3, v3, v3}}, Landroid/widget/EditText;->setPadding(IIII)V
+    const/4 v3, 0x0
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setSingleLine(Z)V
+    const/16 v3, 0xc
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setMinLines(I)V
+    const/16 v3, 0x33
+    invoke-virtual {{v2, v3}}, Landroid/widget/EditText;->setGravity(I)V
+    iput-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->etConf:Landroid/widget/EditText;
+
+    new-instance v3, Landroid/widget/LinearLayout;
+    invoke-direct {{v3, p0}}, Landroid/widget/LinearLayout;-><init>(Landroid/content/Context;)V
+    const/4 v4, 0x1
+    invoke-virtual {{v3, v4}}, Landroid/widget/LinearLayout;->setOrientation(I)V
+    const/16 v4, 0x10
+    invoke-direct {{p0, v4}}, Lcom/svp/mpvfg/FgSettingsActivity;->dp(I)I
+    move-result v4
+    const/16 v5, 0x8
+    invoke-direct {{p0, v5}}, Lcom/svp/mpvfg/FgSettingsActivity;->dp(I)I
+    move-result v5
+    invoke-virtual {{v3, v4, v5, v4, v5}}, Landroid/widget/LinearLayout;->setPadding(IIII)V
+    new-instance v4, Landroid/widget/LinearLayout$LayoutParams;
+    const/4 v5, -0x1
+    const/4 v6, -0x2
+    invoke-direct {{v4, v5, v6}}, Landroid/widget/LinearLayout$LayoutParams;-><init>(II)V
+    invoke-virtual {{v3, v2, v4}}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    new-instance v4, Landroid/app/AlertDialog$Builder;
+    const v5, 0x1030226
+    invoke-direct {{v4, p0, v5}}, Landroid/app/AlertDialog$Builder;-><init>(Landroid/content/Context;I)V
+    const-string v5, "Edit lsfg.conf"
+    invoke-virtual {{v4, v5}}, Landroid/app/AlertDialog$Builder;->setTitle(Ljava/lang/CharSequence;)Landroid/app/AlertDialog$Builder;
+    invoke-virtual {{v4, v3}}, Landroid/app/AlertDialog$Builder;->setView(Landroid/view/View;)Landroid/app/AlertDialog$Builder;
+    const-string v5, "Save"
+    invoke-virtual {{v4, v5, p0}}, Landroid/app/AlertDialog$Builder;->setPositiveButton(Ljava/lang/CharSequence;Landroid/content/DialogInterface$OnClickListener;)Landroid/app/AlertDialog$Builder;
+    const-string v5, "Cancel"
+    const/4 v6, 0x0
+    invoke-virtual {{v4, v5, v6}}, Landroid/app/AlertDialog$Builder;->setNegativeButton(Ljava/lang/CharSequence;Landroid/content/DialogInterface$OnClickListener;)Landroid/app/AlertDialog$Builder;
+    invoke-virtual {{v4}}, Landroid/app/AlertDialog$Builder;->show()Landroid/app/AlertDialog;
+    return-void
+.end method
+
+.method public onClick(Landroid/content/DialogInterface;I)V
+    .locals 3
+    const/4 v0, -0x1
+    if-ne p2, v0, :cond_dlg_done
+    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->etConf:Landroid/widget/EditText;
+    if-eqz v0, :cond_dlg_done
+    invoke-virtual {{v0}}, Landroid/widget/EditText;->getText()Landroid/text/Editable;
+    move-result-object v0
+    invoke-interface {{v0}}, Ljava/lang/CharSequence;->toString()Ljava/lang/String;
+    move-result-object v0
+
+    :try_start_wr
+    new-instance v1, Ljava/io/File;
+    const-string v2, "/sdcard/mpv"
+    invoke-direct {{v1, v2}}, Ljava/io/File;-><init>(Ljava/lang/String;)V
+    invoke-virtual {{v1}}, Ljava/io/File;->mkdirs()Z
+    new-instance v1, Ljava/io/FileWriter;
+    const-string v2, "/sdcard/mpv/lsfg.conf"
+    invoke-direct {{v1, v2}}, Ljava/io/FileWriter;-><init>(Ljava/lang/String;)V
+    invoke-virtual {{v1, v0}}, Ljava/io/FileWriter;->write(Ljava/lang/String;)V
+    invoke-virtual {{v1}}, Ljava/io/FileWriter;->close()V
+    invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->loadConfig()V
+    invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->syncViewsFromState()V
+    const-string v1, "Saved /sdcard/mpv/lsfg.conf"
+    const/4 v2, 0x0
+    invoke-static {{p0, v1, v2}}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+    move-result-object v1
+    invoke-virtual {{v1}}, Landroid/widget/Toast;->show()V
+    :try_end_wr
+    .catch Ljava/lang/Throwable; {{:try_start_wr .. :try_end_wr}} :catch_wr
+    return-void
+    :catch_wr
+    const-string v1, "Failed to save lsfg.conf"
+    const/4 v2, 0x1
+    invoke-static {{p0, v1, v2}}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+    move-result-object v1
+    invoke-virtual {{v1}}, Landroid/widget/Toast;->show()V
+    :cond_dlg_done
     return-void
 .end method
 
@@ -1288,6 +1511,11 @@ SMALI_CODE = rf""".class public Lcom/svp/mpvfg/FgSettingsActivity;
     invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->syncViewsFromState()V
     return-void
     :cond_c3
+    const/16 v1, 0x68
+    if-ne v0, v1, :cond_c4
+    invoke-direct {{p0}}, Lcom/svp/mpvfg/FgSettingsActivity;->openConfExternal()V
+    return-void
+    :cond_c4
     invoke-virtual {{p0}}, Landroid/app/Activity;->finish()V
     return-void
 .end method
