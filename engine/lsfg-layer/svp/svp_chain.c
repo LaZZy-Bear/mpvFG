@@ -218,7 +218,7 @@ static void svp_format_power_info(char *out, size_t cap) {
         }
     } else if (temp_c > 0.0) {
         if (raw_c >= 0.0) snprintf(out, cap, "Temp=%.1fC | Batt=%.0f%% (W hidden by OS)", temp_c, raw_c);
-        else snprintf(out, cap, "Temp=%.1fC (Batt_W hidden by OS)", temp_c);
+        else snprintf(out, cap, "Temp=%.1fC", temp_c);
     } else if (raw_c >= 0.0) {
         snprintf(out, cap, "Batt=%.0f%% (W/Temp hidden by OS)", raw_c);
     } else {
@@ -916,7 +916,7 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
     pthread_mutex_unlock(&V.qmu);
     svp_fn.DestroyCommandPool(V.dev, tmp_cp, NULL);
 
-    VLOG("[SVP-VK] Phase 5 Eco-FP16 + GPU Telemetry ready (hwTimer=%d, period=%.2fns): L0=%ux%u, MV_8x8=%ux%u",
+    VLOG("[SVP-VK] mpvFG Smart-L0 + Eco-FP16 ready (hwTimer=%d, period=%.2fns): L0=%ux%u, MV_8x8=%ux%u",
          c->has_timer, c->ts_period_ns,
          c->pyr_ext[0].width, c->pyr_ext[0].height,
          c->pyr_ext[2].width, c->pyr_ext[2].height);

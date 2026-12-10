@@ -52,6 +52,36 @@ mediump vec3 sample_crisp_anime(texture2D tex, vec2 uv, vec2 inv_px, mediump flo
     return clamp(us, mn, mx);
 }
 
+/* 5-Tap Full-Resolution L0 Micro-Patch Error: eliminates single-pixel noise on detailed foregrounds */
+mediump float l0_patch_err(vec2 uv, vec2 cv, vec2 inv_l0, float alpha) {
+    vec2 p0 = clamp(uv - alpha * cv * inv_l0, vec2(0.001), vec2(0.999));
+    vec2 p1 = clamp(uv + (1.0 - alpha) * cv * inv_l0, vec2(0.001), vec2(0.999));
+    vec2 dx = vec2(inv_l0.x * 1.5, 0.0);
+    vec2 dy = vec2(0.0, inv_l0.y * 1.5);
+
+    mediump vec2 a0 = textureLod(sampler2D(u_prev_le, u_samp_lin), p0, 0.0).rg;
+    mediump vec2 b0 = textureLod(sampler2D(u_curr_le, u_samp_lin), p1, 0.0).rg;
+    mediump float e = (abs(b0.r - a0.r) + 0.60 * abs(b0.g - a0.g)) * 2.0;
+
+    mediump vec2 a1 = textureLod(sampler2D(u_prev_le, u_samp_lin), p0 - dx, 0.0).rg;
+    mediump vec2 b1 = textureLod(sampler2D(u_curr_le, u_samp_lin), p1 - dx, 0.0).rg;
+    e += abs(b1.r - a1.r) + 0.50 * abs(b1.g - a1.g);
+
+    mediump vec2 a2 = textureLod(sampler2D(u_prev_le, u_samp_lin), p0 + dx, 0.0).rg;
+    mediump vec2 b2 = textureLod(sampler2D(u_curr_le, u_samp_lin), p1 + dx, 0.0).rg;
+    e += abs(b2.r - a2.r) + 0.50 * abs(b2.g - a2.g);
+
+    mediump vec2 a3 = textureLod(sampler2D(u_prev_le, u_samp_lin), p0 - dy, 0.0).rg;
+    mediump vec2 b3 = textureLod(sampler2D(u_curr_le, u_samp_lin), p1 - dy, 0.0).rg;
+    e += abs(b3.r - a3.r) + 0.50 * abs(b3.g - a3.g);
+
+    mediump vec2 a4 = textureLod(sampler2D(u_prev_le, u_samp_lin), p0 + dy, 0.0).rg;
+    mediump vec2 b4 = textureLod(sampler2D(u_curr_le, u_samp_lin), p1 + dy, 0.0).rg;
+    e += abs(b4.r - a4.r) + 0.50 * abs(b4.g - a4.g);
+
+    return e * (1.0 / 6.0);
+}
+
 void main() {
     ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
     if (pos.x >= pc.width || pos.y >= pc.height) return;
@@ -96,27 +126,66 @@ void main() {
     mediump float wb = (mb.w + 0.15) * (0.55 + 0.45 * alpha_m) / (0.04 + mb.z);
     vec2 win_v = (vec2(mf.xy) * float(wf) + vec2(mb.xy) * float(wb)) / max(float(wf + wb), 1e-4);
 
-    if (shear_m > 0.15) {
-        vec2 cands[3] = vec2[3](win_v, v_fg_probe, v_pan);
-        mediump float best_sc = 1000.0;
-        for (int i = 0; i < 3; i++) {
-            vec2 cv = cands[i];
-            mediump vec2 le0 = textureLod(sampler2D(u_prev_le, u_samp_lin), clamp(uv - pc.alpha * cv * inv_l0, vec2(0.001), vec2(0.999)), 0.0).rg;
-            mediump vec2 le1 = textureLod(sampler2D(u_curr_le, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * cv * inv_l0, vec2(0.001), vec2(0.999)), 0.0).rg;
-            mediump float sc = abs(le1.r - le0.r) + 0.60 * abs(le1.g - le0.g) + ((i == 0) ? -0.002 : 0.0);
-            if (sc < best_sc) {
-                best_sc = sc;
-                win_v = cv;
-            }
-        }
-    }
-
+    /* Quick initial L0 mismatch check to trigger Smart Sparse Foreground Refinement */
     vec2 uv0 = clamp(uv - pc.alpha * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
     vec2 uv1 = clamp(uv + (1.0 - pc.alpha) * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
-
     mediump vec2 le0_w = textureLod(sampler2D(u_prev_le, u_samp_lin), uv0, 0.0).rg;
     mediump vec2 le1_w = textureLod(sampler2D(u_curr_le, u_samp_lin), uv1, 0.0).rg;
     mediump float err_w = abs(le1_w.r - le0_w.r) + 0.55 * abs(le1_w.g - le0_w.g);
+
+    /* Smart Sparse L0 Refinement: runs ONLY on foreground boundaries or high-error detail (~10-18% px) */
+    bool need_refine = (shear_m > 0.10) || (err_w > 0.042 && length(win_v - v_pan) > 0.5);
+    if (need_refine) {
+        vec2 blk_off = inv_l0 * 8.0;
+        vec2 n_l = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - vec2(blk_off.x, 0.0), vec2(0.002), vec2(0.998)), 0.0).xy;
+        vec2 n_r = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv + vec2(blk_off.x, 0.0), vec2(0.002), vec2(0.998)), 0.0).xy;
+        vec2 n_u = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - vec2(0.0, blk_off.y), vec2(0.002), vec2(0.998)), 0.0).xy;
+        vec2 n_d = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv + vec2(0.0, blk_off.y), vec2(0.002), vec2(0.998)), 0.0).xy;
+
+        vec2 cands[7] = vec2[7](win_v, v_fg_probe, v_pan, n_l, n_r, n_u, n_d);
+        mediump float best_sc = l0_patch_err(uv, win_v, inv_l0, pc.alpha) - 0.002;
+        vec2 best_cv = win_v;
+
+        for (int i = 1; i < 7; i++) {
+            vec2 cv = cands[i];
+            if (length(cv - best_cv) < 0.35) continue;
+            mediump float sc = l0_patch_err(uv, cv, inv_l0, pc.alpha);
+            if (sc < best_sc) {
+                best_sc = sc;
+                best_cv = cv;
+            }
+        }
+
+        /* Micro L0/L1 Diamond Refinement ONLY if patch error is still noticeable */
+        if (best_sc > 0.028) {
+            const vec2 k_dia[4] = vec2[4](
+                vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)
+            );
+            vec2 base_v = best_cv;
+            for (int i = 0; i < 4; i++) {
+                vec2 cv = base_v + k_dia[i] * 2.0;
+                mediump float sc = l0_patch_err(uv, cv, inv_l0, pc.alpha);
+                if (sc < best_sc) { best_sc = sc; best_cv = cv; }
+            }
+            if (best_sc > 0.022) {
+                base_v = best_cv;
+                for (int i = 0; i < 4; i++) {
+                    vec2 cv = base_v + k_dia[i] * 0.75;
+                    mediump float sc = l0_patch_err(uv, cv, inv_l0, pc.alpha);
+                    if (sc < best_sc) { best_sc = sc; best_cv = cv; }
+                }
+            }
+        }
+
+        win_v = best_cv;
+        uv0 = clamp(uv - pc.alpha * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+        uv1 = clamp(uv + (1.0 - pc.alpha) * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+        le0_w = textureLod(sampler2D(u_prev_le, u_samp_lin), uv0, 0.0).rg;
+        le1_w = textureLod(sampler2D(u_curr_le, u_samp_lin), uv1, 0.0).rg;
+        err_w = min(best_sc, abs(le1_w.r - le0_w.r) + 0.55 * abs(le1_w.g - le0_w.g));
+        /* If L0 refinement locked cleanly onto the foreground edge, reduce halo suppression */
+        if (err_w < 0.022) shear_m *= 0.35;
+    }
 
     if (length(win_v) > 0.75) {
         mediump vec2 le0_z = textureLod(sampler2D(u_prev_le, u_samp_lin), uv, 0.0).rg;
@@ -152,7 +221,7 @@ void main() {
             ? sample_crisp_anime(u_curr_color, uv1, inv_l0, crisp_boost)
             : sample_crisp_anime(u_prev_color, uv0, inv_l0, crisp_boost);
 
-        mediump float line_lock = clamp(smoothstep(0.06, 0.22, max_e) + shear_m * 0.85 + smoothstep(0.025, 0.075, err_w), 0.0, 1.0);
+        mediump float line_lock = clamp(smoothstep(0.06, 0.22, max_e) + shear_m * 0.75 + smoothstep(0.025, 0.075, err_w), 0.0, 1.0);
         mediump vec3 out_rgb = mix(mix(c0, c1, alpha_m), c_dom, line_lock);
 
         mediump float redraw_cut = smoothstep(max(0.12, sad_th * 0.42), max(0.22, sad_th * 0.72), err_w) * (1.0 - abs(occ_bias) * 0.6);
@@ -186,7 +255,7 @@ void main() {
             ? textureLod(sampler2D(u_curr_color, u_samp_lin), uv_bg, 0.0).rgb
             : textureLod(sampler2D(u_prev_color, u_samp_lin), uv_bg, 0.0).rgb;
         mediump vec3 c_anti_halo = med3(c0, c1, c_bg);
-        mediump float halo_w = clamp(shear_m * (0.35 + 0.65 * smoothstep(0.03, 0.12, err_w)), 0.0, 0.80);
+        mediump float halo_w = clamp(shear_m * (0.30 + 0.65 * smoothstep(0.03, 0.12, err_w)), 0.0, 0.78);
         out_rgb = mix(out_rgb, c_anti_halo, halo_w);
     }
 

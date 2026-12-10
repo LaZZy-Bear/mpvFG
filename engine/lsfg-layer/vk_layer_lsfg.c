@@ -59,8 +59,9 @@ static void ensure_settings(void) {
     if ((e = getenv("DM_LSFG_MULT")))   atomic_store(&g_mult, atoi(e));
     if ((e = getenv("DM_LSFG_TARGET"))) atomic_store(&g_target, atoi(e));
     if ((e = getenv("DM_LSFG_FLOW")))   atomic_store(&g_flow, atoi(e));
-    VLOG("init settings: on=%d, mult=%d, target=%d, flow=%d%%",
-         atomic_load(&g_on), atomic_load(&g_mult), atomic_load(&g_target), atomic_load(&g_flow));
+    lsfg_poll_conf();
+    VLOG("init settings: on=%d, mult=%d, target=%d, hz=%d, scale=%d%%",
+         atomic_load(&g_on), atomic_load(&g_mult), atomic_load(&g_target), atomic_load(&g_hz), atomic_load(&g_scale));
 }
 
 JNIEXPORT void JNICALL
@@ -375,7 +376,6 @@ static int rebuild_fg_chain(VkExtent2D ext, int flow, int scale_pct) {
             VRED("Failed to load SVP-Vulkan at %s: %s", dll, lsfg_status_name(r));
             G.dll_state = -1; return 0;
         }
-        VLOG("Loaded %d shaders from %s", G.mods.n, dll);
         G.dll_state = 1;
     }
     if (G.dll_state < 0) return 0;
@@ -410,8 +410,8 @@ static int rebuild_fg_chain(VkExtent2D ext, int flow, int scale_pct) {
     G.active_sw_ext = ext;
     G.active_flow   = flow;
     G.active_scale  = scale_pct;
-    VLOG("LSFG+FSR ready: Screen %ux%u -> Chain %ux%u (scale=%d%%, flow=%d%%, fsr=%d, sharp=%d%%, sub_shield=%d)",
-         ext.width, ext.height, proc_ext.width, proc_ext.height, scale_pct, flow,
+    VLOG("SVP-Vulkan ready: Screen %ux%u -> L0 %ux%u (scale=%d%%, fsr=%d, sharp=%d%%, sub_shield=%d)",
+         ext.width, ext.height, proc_ext.width, proc_ext.height, scale_pct,
          atomic_load(&g_fsr), atomic_load(&g_sharp), atomic_load(&g_sub_shield));
     return 1;
 }
