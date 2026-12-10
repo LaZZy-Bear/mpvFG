@@ -1,14 +1,30 @@
-# Required for SVP-Vulkan Frame Generation layer
+# === Required for SVP-Vulkan Frame Generation & Native 10-bit (p010) ===
 vo=gpu-next
 gpu-api=vulkan
+hwdec=mediacodec-copy
+hwdec-codecs=all
+video-sync=audio
+interpolation=no
 
-# Disable temporal dithering (prevents flickering noise from fooling Auto-Detect & MEMC)
+# === Scaling & Anti-Banding ===
+scale=ewa_lanczossharp
+dscale=mitchell
+cscale=mitchell
+
+# Static dithering (temporal-dither=no is critical to prevent flickering noise in MEMC/Auto-Detect)
+dither=yes
+dither-depth=8
+dither-size-fruit=8
 temporal-dither=no
 
-# Balanced scaling & debanding
-scale=ewa_lanczossharp
 deband=yes
+deband-iterations=1
+deband-threshold=35
+deband-range=16
+hdr-compute-peak=yes
 
-# Note: FSR 1 is already built into the SVP-Vulkan layer (no external FSR.glsl needed).
-# If you prefer using mpv shaders (e.g. Anime4K), set fsr=0 in Frame Generation settings
-# to avoid double sharpening.
+# === Optional Visual Tuning (adjust to taste) ===
+# Note: If fsr=1 is enabled in Frame Generation settings, lower or disable sharpen to avoid oversharpening.
+contrast=3
+saturation=5
+sharpen=0.15

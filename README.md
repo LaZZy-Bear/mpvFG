@@ -17,23 +17,39 @@ An experimental Android mod based on **mpvRx** & **mpv**, featuring a custom **S
 ## 📱 Installation & Setup
 1. Download the latest APK from the **[Releases](../../releases)** page (requires `arm64-v8a` & Vulkan 1.2+).
 2. Open **mpvFG** and grant **All Files Access** permission.
-3. **Enable Vulkan Renderer:** Make sure **Vulkan** is enabled in mpvFG's decoder/video settings (Frame Generation only runs on the Vulkan pipeline, not OpenGL).
+3. **Enable Vulkan & HW+ (`mediacodec-copy`):** Make sure **Vulkan** rendering is enabled and hardware decoding uses **`mediacodec-copy`** (required for both the SVP-Vulkan layer and true 10-bit `p010` output).
 4. **Match Display Refresh Rate:** Allow **mpvFG** to run at your screen's full refresh rate (e.g., 120Hz) in your phone's system settings, and verify that `Display Refresh Rate (Hz)` in **Settings → Frame Generation** matches your actual display rate.
 
 ## ⚙️ Recommended `mpv.conf`
 Place this in `/sdcard/mpv/mpv.conf` (or copy from `assets/mpv.conf.example`):
 
 ```ini
-# Required for SVP-Vulkan Frame Generation
+# Required for SVP-Vulkan Frame Generation & Native 10-bit (p010)
 vo=gpu-next
 gpu-api=vulkan
+hwdec=mediacodec-copy
+hwdec-codecs=all
+video-sync=audio
+interpolation=no
 
-# Important: prevents dithering flicker from interfering with Auto-Detect & MEMC
-temporal-dither=no
-
-# Clean scaling & debanding
+# Scaling, Static Dithering & Debanding
 scale=ewa_lanczossharp
+dscale=mitchell
+cscale=mitchell
+dither=yes
+dither-depth=8
+dither-size-fruit=8
+temporal-dither=no
 deband=yes
+deband-iterations=1
+deband-threshold=35
+deband-range=16
+hdr-compute-peak=yes
+
+# Optional visual tuning (adjust to taste)
+contrast=3
+saturation=5
+sharpen=0.15
 ```
 
 > **Note on FSR / Shaders:** FSR 1 is already compiled into the SVP-Vulkan layer — you do **not** need to load `FSR.glsl` in `mpv.conf`. If you want to use custom mpv shaders (like Anime4K), turn off `FSR` (`fsr=0`) in **Settings → Frame Generation** to avoid double sharpening and extra GPU load.
