@@ -6,7 +6,8 @@ An experimental Android mod based on **mpvRx** & **mpv**, featuring a custom **S
 
 ## ✨ Key Features
 - **SVP-Vulkan GPU Frame Generation (`libVkLayer_lsfg`):** Custom Vulkan Compute MEMC engine (no external `Lossless.dll` required).
-- **Eco-FP16 Optimization:** Ultra-low GPU overhead (~2.5–3.5 ms/frame on Mali-G615 at 120Hz) with Early-Out static block skipping.
+- **Smart Sparse L0 Foreground Refinement:** Adaptive 5-tap full-resolution L0 micro-patch & sparse diamond refinement on fast-moving, high-detail foreground boundaries — eliminates blocky 8×8 edge artifacts while keeping native 24fps playback rock-solid.
+- **Eco-FP16 Optimization:** Ultra-low GPU overhead (~2.0–3.7 ms/frame on Mali-G615 at 120Hz) with Early-Out static block skipping.
 - **One-Shot Auto-Detect (Anime / Movie):** Samples true L0 frames to detect film grain & 12fps anime cadence, then locks the winning mode to eliminate mid-playback flickering and drop analysis overhead to 0%.
 - **Native 10-bit (`p010`) Pipeline Fix:** Preserves true 10-bit video output instead of downconverting to 8-bit.
 - **Material 3 Frame Generation Settings UI:** Configure multiplier, target FPS, algorithm, and display refresh rate directly inside **Settings → Frame Generation**.
@@ -16,7 +17,7 @@ An experimental Android mod based on **mpvRx** & **mpv**, featuring a custom **S
 ## 📱 Installation & Setup
 1. Download the latest APK from the **[Releases](../../releases)** page (requires `arm64-v8a` & Vulkan 1.2+).
 2. Open **mpvFG** and grant **All Files Access** permission.
-3. **Important (Preventing Block Artifacts):** Make sure your phone's system settings allow **mpvFG** to run at your screen's full refresh rate (e.g., 120Hz), and verify that `Display Refresh Rate (Hz)` in **Settings → Frame Generation** matches your actual display rate.
+3. **Important:** Make sure your phone's system settings allow **mpvFG** to run at your screen's full refresh rate (e.g., 120Hz), and verify that `Display Refresh Rate (Hz)` in **Settings → Frame Generation** matches your actual display rate.
 
 ## 📂 Repository Structure
 - `engine/lsfg-layer/` — SVP-Vulkan Compute MEMC layer (C & GLSL compute shaders)
