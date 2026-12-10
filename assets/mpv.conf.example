@@ -1,0 +1,14 @@
+# Required for SVP-Vulkan Frame Generation layer
+vo=gpu-next
+gpu-api=vulkan
+
+# Disable temporal dithering (prevents flickering noise from fooling Auto-Detect & MEMC)
+temporal-dither=no
+
+# Balanced scaling & debanding
+scale=ewa_lanczossharp
+deband=yes
+
+# Note: FSR 1 is already built into the SVP-Vulkan layer (no external FSR.glsl needed).
+# If you prefer using mpv shaders (e.g. Anime4K), set fsr=0 in Frame Generation settings
+# to avoid double sharpening.

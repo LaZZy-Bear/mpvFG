@@ -5,7 +5,7 @@ An experimental Android mod based on **mpvRx** & **mpv**, featuring a custom **S
 > **Status:** Experimental Beta — Tested primarily on MediaTek Dimensity / ARM Mali-G615 (Android 16, 16 KB page size). Feedback on Adreno (Snapdragon) and Xclipse (Exynos) devices is welcome!
 
 ## ✨ Key Features
-- **SVP-Vulkan GPU Frame Generation (`libVkLayer_lsfg`):** Custom Vulkan Compute MEMC engine (no external `Lossless.dll` required).
+- **SVP-Vulkan GPU Frame Generation (`libVkLayer_lsfg`):** Custom Vulkan Compute MEMC engine with built-in FSR 1 & Subtitle Shield (no external `Lossless.dll` or `FSR.glsl` required).
 - **Smart Sparse L0 Foreground Refinement:** Adaptive 5-tap full-resolution L0 micro-patch & sparse diamond refinement on fast-moving, high-detail foreground boundaries — eliminates blocky 8×8 edge artifacts while keeping native 24fps playback rock-solid.
 - **Eco-FP16 Optimization:** Ultra-low GPU overhead (~2.0–3.7 ms/frame on Mali-G615 at 120Hz) with Early-Out static block skipping.
 - **One-Shot Auto-Detect (Anime / Movie):** Samples true L0 frames to detect film grain & 12fps anime cadence, then locks the winning mode to eliminate mid-playback flickering and drop analysis overhead to 0%.
@@ -17,14 +17,33 @@ An experimental Android mod based on **mpvRx** & **mpv**, featuring a custom **S
 ## 📱 Installation & Setup
 1. Download the latest APK from the **[Releases](../../releases)** page (requires `arm64-v8a` & Vulkan 1.2+).
 2. Open **mpvFG** and grant **All Files Access** permission.
-3. **Important:** Make sure your phone's system settings allow **mpvFG** to run at your screen's full refresh rate (e.g., 120Hz), and verify that `Display Refresh Rate (Hz)` in **Settings → Frame Generation** matches your actual display rate.
+3. **Enable Vulkan Renderer:** Make sure **Vulkan** is enabled in mpvFG's decoder/video settings (Frame Generation only runs on the Vulkan pipeline, not OpenGL).
+4. **Match Display Refresh Rate:** Allow **mpvFG** to run at your screen's full refresh rate (e.g., 120Hz) in your phone's system settings, and verify that `Display Refresh Rate (Hz)` in **Settings → Frame Generation** matches your actual display rate.
+
+## ⚙️ Recommended `mpv.conf`
+Place this in `/sdcard/mpv/mpv.conf` (or copy from `assets/mpv.conf.example`):
+
+```ini
+# Required for SVP-Vulkan Frame Generation
+vo=gpu-next
+gpu-api=vulkan
+
+# Important: prevents dithering flicker from interfering with Auto-Detect & MEMC
+temporal-dither=no
+
+# Clean scaling & debanding
+scale=ewa_lanczossharp
+deband=yes
+```
+
+> **Note on FSR / Shaders:** FSR 1 is already compiled into the SVP-Vulkan layer — you do **not** need to load `FSR.glsl` in `mpv.conf`. If you want to use custom mpv shaders (like Anime4K), turn off `FSR` (`fsr=0`) in **Settings → Frame Generation** to avoid double sharpening and extra GPU load.
 
 ## 📂 Repository Structure
 - `engine/lsfg-layer/` — SVP-Vulkan Compute MEMC layer (C & GLSL compute shaders)
 - `engine/vkshim/` — Vulkan loader shim (`libvkshim`)
 - `android/smali/com/svp/mpvfg/` — Native Material 3 Settings UI & `LsfgAutoInit`
 - `scripts/` — Build & APK patching automation scripts
-- `assets/` — App icon & example `lsfg.conf`
+- `assets/` — App icon and example `lsfg.conf` / `mpv.conf`
 
 ## 🙏 Credits & License
 - **Mod & SVP-Vulkan Engine:** [LaZZyBear](https://github.com/LaZZy-Bear)
