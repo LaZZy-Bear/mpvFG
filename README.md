@@ -1,68 +1,54 @@
-# mpvFG (SVP-Vulkan GPU MEMC + Native 10-bit Mod)
+# mpvFG (SVP-Vulkan MEMC + True 10-bit P010 Mod)
 
-An experimental Android mod based on **mpvRx** & **mpv**, featuring a custom **SVP-Vulkan GPU Frame Generation** layer and a **Native 10-bit (`p010`)** playback pipeline fix.
+A custom Android video player mod based on **mpvRx** and **mpv**, featuring a native **SVP-Vulkan GPU Frame Generation (MEMC)** engine and a **Native Hardware 10-bit (`P010`) Pipeline Fix**.
 
-> **Status:** Experimental Beta — Tested primarily on MediaTek Dimensity / ARM Mali-G615 (Android 16, 16 KB page size). Feedback on Adreno (Snapdragon) and Xclipse (Exynos) devices is welcome!
+---
 
-## ✨ Key Features
-- **SVP-Vulkan GPU Frame Generation (`libVkLayer_lsfg`):** Custom Vulkan Compute MEMC engine with built-in FSR 1 & Subtitle Shield (no external `Lossless.dll` or `FSR.glsl` required).
-- **Smart Sparse L0 Foreground Refinement:** Adaptive 5-tap full-resolution L0 micro-patch & sparse diamond refinement on fast-moving, high-detail foreground boundaries — eliminates blocky 8×8 edge artifacts while keeping native 24fps playback rock-solid.
-- **Eco-FP16 Optimization:** Ultra-low GPU overhead (~2.0–3.7 ms/frame on Mali-G615 at 120Hz) with Early-Out static block skipping.
-- **One-Shot Auto-Detect (Anime / Movie):** Samples true L0 frames to detect film grain & 12fps anime cadence, then locks the winning mode to eliminate mid-playback flickering and drop analysis overhead to 0%.
-- **Native 10-bit (`p010`) Pipeline Fix:** Preserves true 10-bit video output instead of downconverting to 8-bit.
-- **Material 3 Frame Generation Settings UI:** Configure multiplier, target FPS, algorithm, and display refresh rate directly inside **Settings → Frame Generation**.
-- **Plug-and-Play Auto-Init:** Automatically creates `/sdcard/mpv/lsfg.conf` on first launch (after storage permission is granted) and auto-detects your screen's refresh rate.
-- **Android 15/16 Ready:** Built with 16 KB ELF page alignment and cleaned `DT_RUNPATH`.
+## Key Features
 
-## 📱 Installation & Setup
-1. Download the latest APK from the **[Releases](../../releases)** page (requires `arm64-v8a` & Vulkan 1.2+).
-2. Open **mpvFG** and grant **All Files Access** permission.
-3. **Enable Vulkan & HW+ (`mediacodec-copy`):** Make sure **Vulkan** rendering is enabled and hardware decoding uses **`mediacodec-copy`** (required for both the SVP-Vulkan layer and true 10-bit `p010` output).
-4. **Match Display Refresh Rate:** Allow **mpvFG** to run at your screen's full refresh rate (e.g., 120Hz) in your phone's system settings, and verify that `Display Refresh Rate (Hz)` in **Settings → Frame Generation** matches your actual display rate.
+- **SVP-Vulkan GPU Frame Generation (Eco-FP16):** Custom Vulkan Compute MEMC engine with FP16 shaders, Global Camera Pan compensation, Smart Sparse L0 foreground refinement, and **Subtitle Shield**.
+- **One-Shot Auto-Detect (`algo=auto`):** Skips intros, samples L0 frames for film grain / 12fps anime cadence, and permanently locks the optimal mode (`anime` or `movie`) with 0% ongoing classifier overhead.
+- **Native Hardware 10-bit (`P010`) Decoding:** Fixes the `COLOR_FormatYUVP010` (`0x36`) to `AV_PIX_FMT_P010LE` (`0x9e`) mapping in `libavcodec.so` so Android MediaCodec outputs true 10-bit `P010` buffers directly into `libplacebo` over Vulkan.
+- **Native 10-bit Passthrough:** When Frame Generation is disabled (`on=0`), the Vulkan layer bypasses swapchain interception completely to preserve native 10-bit output.
+- **1-Tap Dual Editable Profiles:** Switch between **Frame Gen (8-bit)** and **True 10-bit (Cinema)** from **Settings -> Frame Generation**, backed by two user-editable profile files.
+- **In-App Settings & Config Editor:** Native Material 3 settings UI with separate **Multiplier (2x-5x)** and **Target FPS (Off / 60 / 90 / 120)** controls, automatic refresh-rate detection (`60 / 90 / 120 / 144 Hz`), and a built-in dark monospace editor for `/sdcard/mpv/lsfg.conf`.
 
-## ⚙️ Recommended `mpv.conf`
-Place this in `/sdcard/mpv/mpv.conf` (or copy from `assets/mpv.conf.example`):
+---
+
+## Configuration & Dual Profiles
+
+On first launch (after granting storage permission), **mpvFG** automatically initializes `/sdcard/mpv/lsfg.conf` using your display's native refresh rate.
+
+### 1-Tap Profile Switching (`Settings -> Frame Generation`)
+Instead of overwriting your personal `mpv.conf`, **mpvFG** creates two separate profile files inside `/sdcard/mpv/` on first use and never overwrites your custom edits afterward:
+
+| Profile File | Mode | Key Settings |
+|---|---|---|
+| `/sdcard/mpv/mpvfg_profile_fg.conf` | **Frame Gen (8-bit)** (`on=1`) | `vo=gpu-next`, `gpu-api=vulkan`, `hwdec=mediacodec-copy`, `video-sync=audio`, `interpolation=no`, `dither=fruit`, `dither-depth=8`, `temporal-dither=no` |
+| `/sdcard/mpv/mpvfg_profile_10.conf` | **True 10-bit Cinema** (`on=0`) | `vo=gpu-next`, `gpu-api=vulkan`, `hwdec=mediacodec-copy`, `fbo-format=rgba16hf`, `target-colorspace-hint=yes`, `dither=fruit`, `dither-depth=10`, `temporal-dither=yes` |
+
+Tapping a profile button in the UI simply toggles `#` in front of the `include=` lines inside `mpv.conf`:
 
 ```ini
-# Required for SVP-Vulkan Frame Generation & Native 10-bit (p010)
-vo=gpu-next
-gpu-api=vulkan
-hwdec=mediacodec-copy
-hwdec-codecs=all
-video-sync=audio
-interpolation=no
-
-# Scaling, Static Dithering & Debanding
-scale=ewa_lanczossharp
-dscale=mitchell
-cscale=mitchell
-dither=yes
-dither-depth=8
-dither-size-fruit=8
-temporal-dither=no
-deband=yes
-deband-iterations=1
-deband-threshold=35
-deband-range=16
-hdr-compute-peak=yes
-
-# Optional visual tuning (adjust to taste)
-contrast=3
-saturation=5
-sharpen=0.15
+# Frame Gen active:
+include=/sdcard/mpv/mpvfg_profile_fg.conf
+# include=/sdcard/mpv/mpvfg_profile_10.conf
 ```
 
-> **Note on FSR / Shaders:** FSR 1 is already compiled into the SVP-Vulkan layer — you do **not** need to load `FSR.glsl` in `mpv.conf`. If you want to use custom mpv shaders (like Anime4K), turn off `FSR` (`fsr=0`) in **Settings → Frame Generation** to avoid double sharpening and extra GPU load.
+### Why `hwdec=mediacodec-copy` is Required on Vulkan
+On Android `mpv`, zero-copy `hwdec=mediacodec` relies on OpenGL ES `SurfaceTexture` and does not bind directly to the `gpu-api=vulkan` (`androidvk`) pipeline, causing playback to fall back to CPU software decoding (`Decoder: no`). Using `hwdec=mediacodec-copy` with the patched `libavcodec.so` enables true hardware-decoded **10-bit `P010`** frames directly into Vulkan (`libplacebo`) in both profiles.
 
-## 📂 Repository Structure
-- `engine/lsfg-layer/` — SVP-Vulkan Compute MEMC layer (C & GLSL compute shaders)
-- `engine/vkshim/` — Vulkan loader shim (`libvkshim`)
-- `android/smali/com/svp/mpvfg/` — Native Material 3 Settings UI & `LsfgAutoInit`
-- `scripts/` — Build & APK patching automation scripts
-- `assets/` — App icon and example `lsfg.conf` / `mpv.conf`
+### Recommended Base `mpv.conf`
+See [`assets/mpv.conf.example`](assets/mpv.conf.example) for a clean starting configuration.
 
-## 🙏 Credits & License
+---
+
+## Compatibility & Notes
+- Built with **16 KB page alignment** (`-Wl,-z,max-page-size=16384`) and clean ELF headers (`DT_RUNPATH` stripped) for Android 15/16 compatibility.
+- **Performance Tip:** On mid-range/flagship mobile GPUs (e.g., Mali-G615), **60-90 FPS** is the sweet spot for high-resolution playback with shaders and Subtitle Shield enabled. Match your device's per-app refresh rate to your target Hz (e.g., 120Hz) to prevent frame-pacing artifacts.
+
+---
+
+## Credits
 - **Mod & SVP-Vulkan Engine:** [LaZZyBear](https://github.com/LaZZy-Bear)
-- **Original App:** [mpvRx](https://github.com/Riteshp2001/mpvRx) by **Ritesh Pandit**
-- **Core Media Engine:** [mpv](https://mpv.io/) & [FFmpeg](https://ffmpeg.org/)
-- Licensed under **GPL-3.0** in compliance with upstream open-source projects.
+- **Upstream Player:** [mpvRx](https://github.com/riteshpandit) & [mpv](https://mpv.io/)

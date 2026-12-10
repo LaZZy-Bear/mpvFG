@@ -1,30 +1,15 @@
-# === Required for SVP-Vulkan Frame Generation & Native 10-bit (p010) ===
-vo=gpu-next
-gpu-api=vulkan
-hwdec=mediacodec-copy
-hwdec-codecs=all
-video-sync=audio
-interpolation=no
+# mpvFG Recommended Base Configuration (/sdcard/mpv/mpv.conf)
+# Profile-specific options are managed via Settings -> Frame Generation.
 
-# === Scaling & Anti-Banding ===
 scale=ewa_lanczossharp
 dscale=mitchell
 cscale=mitchell
-
-# Static dithering (temporal-dither=no is critical to prevent flickering noise in MEMC/Auto-Detect)
-dither=yes
-dither-depth=8
-dither-size-fruit=8
-temporal-dither=no
-
 deband=yes
 deband-iterations=1
 deband-threshold=35
 deband-range=16
 hdr-compute-peak=yes
 
-# === Optional Visual Tuning (adjust to taste) ===
-# Note: If fsr=1 is enabled in Frame Generation settings, lower or disable sharpen to avoid oversharpening.
-contrast=3
-saturation=5
-sharpen=0.15
+# Auto-managed Dual Profile includes (toggled with # via Settings -> Frame Generation)
+include=/sdcard/mpv/mpvfg_profile_fg.conf
+# include=/sdcard/mpv/mpvfg_profile_10.conf

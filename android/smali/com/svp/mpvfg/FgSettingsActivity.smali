@@ -707,7 +707,12 @@
     invoke-virtual {v2, v3}, Ljava/io/FileWriter;->write(Ljava/lang/String;)V
     invoke-virtual {v2}, Ljava/io/FileWriter;->close()V
 
-    const-string v2, "Frame Generation saved (applies in 2s)"
+    iget-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->swOn:Landroid/widget/Switch;
+    invoke-virtual {v2}, Landroid/widget/Switch;->isChecked()Z
+    move-result v2
+    invoke-direct {p0, v2}, Lcom/svp/mpvfg/FgSettingsActivity;->writeMpvProfile(Z)V
+
+    const-string v2, "Profile saved (reopen video for 10-bit/MEMC switch)"
     const/4 v3, 0x0
     invoke-static {p0, v2, v3}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
     move-result-object v2
@@ -1058,6 +1063,61 @@
     invoke-virtual {v1, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
 
     # CARD 1: GENERAL
+    # PROFILE SWITCHER CARD
+    const-string v3, "PLAYBACK PROFILE (1-TAP SWITCH)"
+    invoke-direct {p0, v1, v3}, Lcom/svp/mpvfg/FgSettingsActivity;->mkCard(Landroid/widget/LinearLayout;Ljava/lang/String;)Landroid/widget/LinearLayout;
+    move-result-object v2
+
+    new-instance v8, Landroid/widget/LinearLayout;
+    invoke-direct {v8, p0}, Landroid/widget/LinearLayout;-><init>(Landroid/content/Context;)V
+    const/4 v3, 0x0
+    invoke-virtual {v8, v3}, Landroid/widget/LinearLayout;->setOrientation(I)V
+    new-instance v3, Landroid/widget/LinearLayout$LayoutParams;
+    const/4 v4, -0x1
+    const/4 v5, -0x2
+    invoke-direct {v3, v4, v5}, Landroid/widget/LinearLayout$LayoutParams;-><init>(II)V
+    invoke-virtual {v2, v8, v3}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    const-string v3, "Frame Gen (8-bit)"
+    const/16 v4, 0x69
+    const v5, -0x93a319
+    const v6, -0x1
+    const/4 v7, 0x0
+    move-object v2, p0
+    invoke-direct/range {v2 .. v7}, Lcom/svp/mpvfg/FgSettingsActivity;->mkBtn(Ljava/lang/String;IIII)Landroid/widget/Button;
+    move-result-object v3
+    new-instance v4, Landroid/widget/LinearLayout$LayoutParams;
+    const/4 v5, 0x0
+    const/4 v6, -0x2
+    const/high16 v7, 0x3f800000
+    invoke-direct {v4, v5, v6, v7}, Landroid/widget/LinearLayout$LayoutParams;-><init>(IIF)V
+    const/4 v5, 0x5
+    invoke-direct {p0, v5}, Lcom/svp/mpvfg/FgSettingsActivity;->dp(I)I
+    move-result v5
+    const/4 v6, 0x0
+    invoke-virtual {v4, v6, v6, v5, v6}, Landroid/widget/LinearLayout$LayoutParams;->setMargins(IIII)V
+    invoke-virtual {v8, v3, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    const-string v3, "True 10-bit (Cinema)"
+    const/16 v4, 0x6a
+    const v5, -0xdcdfc3
+    const v6, -0x4c5701
+    const v7, -0x839301
+    move-object v2, p0
+    invoke-direct/range {v2 .. v7}, Lcom/svp/mpvfg/FgSettingsActivity;->mkBtn(Ljava/lang/String;IIII)Landroid/widget/Button;
+    move-result-object v3
+    new-instance v4, Landroid/widget/LinearLayout$LayoutParams;
+    const/4 v5, 0x0
+    const/4 v6, -0x2
+    const/high16 v7, 0x3f800000
+    invoke-direct {v4, v5, v6, v7}, Landroid/widget/LinearLayout$LayoutParams;-><init>(IIF)V
+    const/4 v5, 0x5
+    invoke-direct {p0, v5}, Lcom/svp/mpvfg/FgSettingsActivity;->dp(I)I
+    move-result v5
+    const/4 v6, 0x0
+    invoke-virtual {v4, v5, v6, v6, v6}, Landroid/widget/LinearLayout$LayoutParams;->setMargins(IIII)V
+    invoke-virtual {v8, v3, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
     const-string v3, "GENERAL"
     invoke-direct {p0, v1, v3}, Lcom/svp/mpvfg/FgSettingsActivity;->mkCard(Landroid/widget/LinearLayout;Ljava/lang/String;)Landroid/widget/LinearLayout;
     move-result-object v2
@@ -1460,6 +1520,110 @@
     return-void
 .end method
 
+.method private static ensureFile(Ljava/lang/String;Ljava/lang/String;)V
+    .locals 3
+    :try_start_ef
+    new-instance v0, Ljava/io/File;
+    invoke-direct {v0, p0}, Ljava/io/File;-><init>(Ljava/lang/String;)V
+    invoke-virtual {v0}, Ljava/io/File;->exists()Z
+    move-result v1
+    if-nez v1, :done_ef
+    new-instance v1, Ljava/io/FileWriter;
+    const/4 v2, 0x0
+    invoke-direct {v1, v0, v2}, Ljava/io/FileWriter;-><init>(Ljava/io/File;Z)V
+    invoke-virtual {v1, p1}, Ljava/io/FileWriter;->write(Ljava/lang/String;)V
+    invoke-virtual {v1}, Ljava/io/FileWriter;->close()V
+    :try_end_ef
+    .catch Ljava/lang/Throwable; {:try_start_ef .. :try_end_ef} :catch_ef
+    :done_ef
+    return-void
+    :catch_ef
+    return-void
+.end method
+
+.method private static toggleIncludeInConf(Ljava/io/File;Z)V
+    .locals 5
+    :try_start_ti
+    new-instance v0, Ljava/lang/StringBuilder;
+    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
+    invoke-virtual {p0}, Ljava/io/File;->exists()Z
+    move-result v1
+    if-eqz v1, :after_read_ti
+    new-instance v1, Ljava/io/BufferedReader;
+    new-instance v2, Ljava/io/FileReader;
+    invoke-direct {v2, p0}, Ljava/io/FileReader;-><init>(Ljava/io/File;)V
+    invoke-direct {v1, v2}, Ljava/io/BufferedReader;-><init>(Ljava/io/Reader;)V
+    :loop_ti
+    invoke-virtual {v1}, Ljava/io/BufferedReader;->readLine()Ljava/lang/String;
+    move-result-object v2
+    if-eqz v2, :close_ti
+    const-string v3, "mpvfg_profile"
+    invoke-virtual {v2, v3}, Ljava/lang/String;->indexOf(Ljava/lang/String;)I
+    move-result v3
+    if-gez v3, :loop_ti
+    invoke-virtual {v0, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    const-string v3, "\n"
+    invoke-virtual {v0, v3}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    goto :loop_ti
+    :close_ti
+    invoke-virtual {v1}, Ljava/io/BufferedReader;->close()V
+    :after_read_ti
+    if-eqz p1, :mode_10_ti
+    const-string v1, "include=/sdcard/mpv/mpvfg_profile_fg.conf\n# include=/sdcard/mpv/mpvfg_profile_10.conf\n"
+    goto :append_ti
+    :mode_10_ti
+    const-string v1, "# include=/sdcard/mpv/mpvfg_profile_fg.conf\ninclude=/sdcard/mpv/mpvfg_profile_10.conf\n"
+    :append_ti
+    invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    new-instance v2, Ljava/io/FileWriter;
+    const/4 v3, 0x0
+    invoke-direct {v2, p0, v3}, Ljava/io/FileWriter;-><init>(Ljava/io/File;Z)V
+    invoke-virtual {v0}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v4
+    invoke-virtual {v2, v4}, Ljava/io/FileWriter;->write(Ljava/lang/String;)V
+    invoke-virtual {v2}, Ljava/io/FileWriter;->close()V
+    :try_end_ti
+    .catch Ljava/lang/Throwable; {:try_start_ti .. :try_end_ti} :catch_ti
+    :catch_ti
+    return-void
+.end method
+
+.method private writeMpvProfile(Z)V
+    .locals 3
+    :try_start_mp
+    new-instance v0, Ljava/io/File;
+    const-string v1, "/sdcard/mpv"
+    invoke-direct {v0, v1}, Ljava/io/File;-><init>(Ljava/lang/String;)V
+    invoke-virtual {v0}, Ljava/io/File;->mkdirs()Z
+
+    const-string v0, "/sdcard/mpv/mpvfg_profile_fg.conf"
+    const-string v1, "# mpvFG - Frame Generation (8-bit) Profile (Edit freely!)\nvo=gpu-next\ngpu-api=vulkan\nhwdec=mediacodec-copy\nhwdec-codecs=all\nvideo-sync=audio\ninterpolation=no\ndither=fruit\ndither-depth=8\ntemporal-dither=no\n"
+    invoke-static {v0, v1}, Lcom/svp/mpvfg/FgSettingsActivity;->ensureFile(Ljava/lang/String;Ljava/lang/String;)V
+
+    const-string v0, "/sdcard/mpv/mpvfg_profile_10.conf"
+    const-string v1, "# mpvFG - True 10-bit Cinema Profile (Edit freely!)\nvo=gpu-next\ngpu-api=vulkan\nhwdec=mediacodec-copy\nhwdec-codecs=all\nfbo-format=rgba16hf\ntarget-colorspace-hint=yes\ndither=fruit\ndither-depth=10\ntemporal-dither=yes\n"
+    invoke-static {v0, v1}, Lcom/svp/mpvfg/FgSettingsActivity;->ensureFile(Ljava/lang/String;Ljava/lang/String;)V
+
+    new-instance v0, Ljava/io/File;
+    const-string v1, "/sdcard/mpv/mpv.conf"
+    invoke-direct {v0, v1}, Ljava/io/File;-><init>(Ljava/lang/String;)V
+    invoke-static {v0, p1}, Lcom/svp/mpvfg/FgSettingsActivity;->toggleIncludeInConf(Ljava/io/File;Z)V
+
+    invoke-virtual {p0}, Landroid/app/Activity;->getFilesDir()Ljava/io/File;
+    move-result-object v1
+    new-instance v0, Ljava/io/File;
+    const-string v2, "mpv.conf"
+    invoke-direct {v0, v1, v2}, Ljava/io/File;-><init>(Ljava/io/File;Ljava/lang/String;)V
+    invoke-virtual {v0}, Ljava/io/File;->exists()Z
+    move-result v2
+    if-eqz v2, :try_end_mp
+    invoke-static {v0, p1}, Lcom/svp/mpvfg/FgSettingsActivity;->toggleIncludeInConf(Ljava/io/File;Z)V
+    :try_end_mp
+    .catch Ljava/lang/Throwable; {:try_start_mp .. :try_end_mp} :catch_mp
+    :catch_mp
+    return-void
+.end method
+
 .method public onClick(Landroid/view/View;)V
     .locals 2
     invoke-virtual {p1}, Landroid/view/View;->getId()I
@@ -1480,6 +1644,22 @@
     invoke-direct {p0}, Lcom/svp/mpvfg/FgSettingsActivity;->openConfExternal()V
     return-void
     :cond_c4
+    const/16 v1, 0x69
+    if-ne v0, v1, :cond_c5
+    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->swOn:Landroid/widget/Switch;
+    const/4 v1, 0x1
+    invoke-virtual {v0, v1}, Landroid/widget/Switch;->setChecked(Z)V
+    invoke-direct {p0}, Lcom/svp/mpvfg/FgSettingsActivity;->saveConfig()V
+    return-void
+    :cond_c5
+    const/16 v1, 0x6a
+    if-ne v0, v1, :cond_c6
+    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->swOn:Landroid/widget/Switch;
+    const/4 v1, 0x0
+    invoke-virtual {v0, v1}, Landroid/widget/Switch;->setChecked(Z)V
+    invoke-direct {p0}, Lcom/svp/mpvfg/FgSettingsActivity;->saveConfig()V
+    return-void
+    :cond_c6
     invoke-virtual {p0}, Landroid/app/Activity;->finish()V
     return-void
 .end method
