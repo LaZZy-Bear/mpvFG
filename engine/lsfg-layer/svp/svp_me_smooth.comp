@@ -1,0 +1,60 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_in_mv;
+layout(set = 0, binding = 2) uniform texture2D u_src_le;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D u_out_mv;
+
+layout(push_constant) uniform Push {
+    int   width;
+    int   height;
+    float inv_w;
+    float inv_h;
+    float smooth_str;
+} pc;
+
+#define SORT2(a, b) { mediump vec2 lo = min(a, b); mediump vec2 hi = max(a, b); a = lo; b = hi; }
+
+mediump vec2 fast_med9(mediump vec2 v[9]) {
+    SORT2(v[1], v[2]); SORT2(v[4], v[5]); SORT2(v[7], v[8]);
+    SORT2(v[0], v[1]); SORT2(v[3], v[4]); SORT2(v[6], v[7]);
+    SORT2(v[1], v[2]); SORT2(v[4], v[5]); SORT2(v[7], v[8]);
+    SORT2(v[0], v[3]); SORT2(v[5], v[8]); SORT2(v[4], v[7]);
+    SORT2(v[3], v[6]); SORT2(v[1], v[4]); SORT2(v[2], v[5]);
+    SORT2(v[4], v[7]); SORT2(v[4], v[2]); SORT2(v[6], v[4]);
+    SORT2(v[4], v[2]);
+    return v[4];
+}
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+    mediump vec2 c_le = textureLod(sampler2D(u_src_le, u_samp_lin), uv, 0.0).rg;
+
+    mediump vec2  nb_v[9];
+    mediump vec2  w_avg = vec2(0.0);
+    mediump float w_sum = 0.0;
+    mediump float c_sad = 0.0;
+    int k = 0;
+
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 nuv = clamp(uv + vec2(float(dx) * pc.inv_w, float(dy) * pc.inv_h), vec2(0.002), vec2(0.998));
+            mediump vec4 m   = textureLod(sampler2D(u_in_mv, u_samp_lin), nuv, 0.0);
+            mediump vec2 nle = textureLod(sampler2D(u_src_le, u_samp_lin), nuv, 0.0).rg;
+            if (dx == 0 && dy == 0) c_sad = m.z;
+
+            mediump float w = exp(-abs(nle.r - c_le.r) * 10.0) * (1.0 / (0.04 + m.z)) * ((dx == 0 && dy == 0) ? 1.6 : 1.0);
+            nb_v[k++] = m.xy;
+            w_avg += m.xy * w;
+            w_sum += w;
+        }
+    }
+    w_avg /= max(w_sum, 0.001);
+    mediump vec2 med = fast_med9(nb_v);
+    mediump float coh = (1.0 - smoothstep(0.8, 3.0, length(med - w_avg))) * (0.35 * float(pc.smooth_str));
+    imageStore(u_out_mv, pos, vec4(mix(med, w_avg, coh), c_sad, 1.0));
+}

@@ -1,0 +1,198 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_prev_color;
+layout(set = 0, binding = 2) uniform texture2D u_curr_color;
+layout(set = 0, binding = 3) uniform texture2D u_prev_le;
+layout(set = 0, binding = 4) uniform texture2D u_curr_le;
+layout(set = 0, binding = 5) uniform texture2D u_mv_fwd;
+layout(set = 0, binding = 6) uniform texture2D u_mv_bwd;
+layout(set = 0, binding = 7) uniform texture2D u_occ_map;
+
+layout(std430, set = 0, binding = 8) readonly buffer SvpState {
+    vec2  pan_uv;
+    vec2  pan_px;
+    float best_sad;
+    float zero_sad;
+    float scene_cut;
+    float pan_conf;
+    uint  bad_blocks;
+    uint  total_blocks;
+    vec2  pad_st;
+} st;
+
+layout(set = 0, binding = 9, rgba8) uniform writeonly image2D u_out_color;
+
+layout(push_constant) uniform Push {
+    int   width;
+    int   height;
+    float inv_w;
+    float inv_h;
+    float alpha;
+    int   algo;
+    float sad_thresh;
+    float smooth_str;
+} pc;
+
+vec3 med3(vec3 a, vec3 b, vec3 c) {
+    return max(min(a, b), min(max(a, b), c));
+}
+
+/* Crisp 5-tap edge-preserving sample for Anime 2D ink lines */
+vec3 sample_crisp_anime(texture2D tex, vec2 uv, vec2 inv_px, float sharp_amt) {
+    vec3 c  = textureLod(sampler2D(tex, u_samp_lin), uv, 0.0).rgb;
+    if (sharp_amt < 0.02) return c;
+    vec3 n1 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2(-inv_px.x, 0.0), 0.0).rgb;
+    vec3 n2 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2( inv_px.x, 0.0), 0.0).rgb;
+    vec3 n3 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2(0.0, -inv_px.y), 0.0).rgb;
+    vec3 n4 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2(0.0,  inv_px.y), 0.0).rgb;
+    vec3 mn = min(c, min(min(n1, n2), min(n3, n4)));
+    vec3 mx = max(c, max(max(n1, n2), max(n3, n4)));
+    vec3 us = c + (c - 0.25 * (n1 + n2 + n3 + n4)) * sharp_amt;
+    return clamp(us, mn, mx); /* Ringing-free clamp! */
+}
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+    vec2 inv_l0 = vec2(pc.inv_w, pc.inv_h);
+
+    /* 1. Dual-Stage GPU Scene-Cut Detection (Global Residual + Bad Block Ratio) */
+    float bad_ratio = float(st.bad_blocks) / max(float(st.total_blocks), 1.0);
+    float cut_ratio_lim = mix(0.18, 0.55, clamp(pc.sad_thresh, 0.10, 1.0));
+    if (st.scene_cut > 0.5 || bad_ratio > cut_ratio_lim) {
+        vec4 clean_c = (pc.alpha < 0.5)
+            ? textureLod(sampler2D(u_prev_color, u_samp_lin), uv, 0.0)
+            : textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0);
+        imageStore(u_out_color, pos, vec4(clean_c.rgb, 1.0));
+        return;
+    }
+
+    /* 2. Read Precomputed Occlusion + Foreground Halo Field & Time-Aligned MVs */
+    vec4 occ = textureLod(sampler2D(u_occ_map, u_samp_lin), uv, 0.0);
+    vec2 v_pan      = st.pan_px;
+    vec2 v_fg_probe = occ.xy;
+    float occ_bias  = occ.z; /* [-1..+1]: -1 = Covered (Prev), +1 = Uncovered (Curr) */
+    float shear_m   = occ.w; /* [0..1]: 1 = Moving Object Silhouette Boundary */
+
+    vec4 mf = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - pc.alpha * v_pan * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+    vec4 mb = textureLod(sampler2D(u_mv_bwd, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * v_pan * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+
+    /* Second trajectory projection step */
+    mf = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - pc.alpha * mf.xy * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+    mb = textureLod(sampler2D(u_mv_bwd, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * mb.xy * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+
+    float wf = (mf.w + 0.15) * (1.0 - 0.45 * pc.alpha) / (0.04 + mf.z);
+    float wb = (mb.w + 0.15) * (0.55 + 0.45 * pc.alpha) / (0.04 + mb.z);
+    vec2 win_v = (mf.xy * wf + mb.xy * wb) / max(wf + wb, 1e-4);
+
+    /* 3. Silhouette Edge Snap ONLY inside moving boundary zones (<8% of pixels -> super fast!) */
+    if (shear_m > 0.15) {
+        vec2 cands[3] = vec2[3](win_v, v_fg_probe, v_pan);
+        float best_sc = 1e6;
+        for (int i = 0; i < 3; i++) {
+            vec2 cv = cands[i];
+            vec2 le0 = textureLod(sampler2D(u_prev_le, u_samp_lin), clamp(uv - pc.alpha * cv * inv_l0, vec2(0.001), vec2(0.999)), 0.0).rg;
+            vec2 le1 = textureLod(sampler2D(u_curr_le, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * cv * inv_l0, vec2(0.001), vec2(0.999)), 0.0).rg;
+            float sc = abs(le1.r - le0.r) + 0.60 * abs(le1.g - le0.g) + ((i == 0) ? -0.002 : 0.0);
+            if (sc < best_sc) {
+                best_sc = sc;
+                win_v = cv;
+            }
+        }
+    }
+
+    vec2 uv0 = clamp(uv - pc.alpha * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+    vec2 uv1 = clamp(uv + (1.0 - pc.alpha) * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+
+    vec2 le0_w = textureLod(sampler2D(u_prev_le, u_samp_lin), uv0, 0.0).rg;
+    vec2 le1_w = textureLod(sampler2D(u_curr_le, u_samp_lin), uv1, 0.0).rg;
+    float err_w = abs(le1_w.r - le0_w.r) + 0.55 * abs(le1_w.g - le0_w.g);
+
+    /* 4. Static Letterbox / Logo / HUD Protection */
+    vec2 le0_z = textureLod(sampler2D(u_prev_le, u_samp_lin), uv, 0.0).rg;
+    vec2 le1_z = textureLod(sampler2D(u_curr_le, u_samp_lin), uv, 0.0).rg;
+    float err_z = abs(le1_z.r - le0_z.r) + 0.55 * abs(le1_z.g - le0_z.g);
+
+    if (length(win_v) > 0.75 && err_z < 0.018 && err_z < err_w * 0.45) {
+        uv0 = uv;
+        uv1 = uv;
+        le0_w = le0_z;
+        le1_w = le1_z;
+        err_w = err_z;
+        shear_m = 0.0;
+        occ_bias = 0.0;
+    }
+
+    /* =========================================================================
+     * 5A. ANIME MODE (algo=anime -> SVSmoothFps algo:2 Sharp 2D Line Warp)
+     * ========================================================================= */
+    if (pc.algo == 0) {
+        bool use_curr;
+        if (occ_bias > 0.22)       use_curr = true;   /* Uncovered background -> strictly Curr */
+        else if (occ_bias < -0.22) use_curr = false;  /* Covered background -> strictly Prev */
+        else if (abs(pc.alpha - 0.5) > 0.04) use_curr = (pc.alpha > 0.5);
+        else use_curr = (mb.z < mf.z);
+
+        float max_e = max(le0_w.g, le1_w.g);
+        float crisp_boost = clamp(max_e * 0.85, 0.0, 0.55);
+
+        vec3 c0 = textureLod(sampler2D(u_prev_color, u_samp_lin), uv0, 0.0).rgb;
+        vec3 c1 = textureLod(sampler2D(u_curr_color, u_samp_lin), uv1, 0.0).rgb;
+        vec3 c_dom = use_curr
+            ? sample_crisp_anime(u_curr_color, uv1, inv_l0, crisp_boost)
+            : sample_crisp_anime(u_prev_color, uv0, inv_l0, crisp_boost);
+
+        /* Lock 100% to crisp dominant frame on 2D ink lines & shear edges (zero double-line ghosting!) */
+        float line_lock = clamp(smoothstep(0.06, 0.22, max_e) + shear_m * 0.85 + smoothstep(0.025, 0.075, err_w), 0.0, 1.0);
+        vec3 c_bi = mix(c0, c1, pc.alpha);
+        vec3 out_rgb = mix(c_bi, c_dom, line_lock);
+
+        /* Non-rigid 12fps redraw fallback (e.g. sudden mouth/hand snap): cleanly show nearest original */
+        float redraw_cut = smoothstep(max(0.12, pc.sad_thresh * 0.42), max(0.22, pc.sad_thresh * 0.72), err_w) * (1.0 - abs(occ_bias) * 0.6);
+        if (redraw_cut > 0.01) {
+            vec3 c_orig = (pc.alpha < 0.5)
+                ? textureLod(sampler2D(u_prev_color, u_samp_lin), uv, 0.0).rgb
+                : textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0).rgb;
+            out_rgb = mix(out_rgb, c_orig, redraw_cut);
+        }
+
+        imageStore(u_out_color, pos, vec4(out_rgb, 1.0));
+        return;
+    }
+
+    /* =========================================================================
+     * 5B. MOVIE MODE (algo=movie -> SVSmoothFps algo:21 Occlusion + Anti-Halo)
+     * ========================================================================= */
+    vec3 c0 = textureLod(sampler2D(u_prev_color, u_samp_lin), uv0, 0.0).rgb;
+    vec3 c1 = textureLod(sampler2D(u_curr_color, u_samp_lin), uv1, 0.0).rgb;
+
+    /* Shift bidirectional blend smoothly toward unoccluded frame using Signed Occlusion Mask */
+    float occ_shift = occ_bias * (1.0 - abs(2.0 * pc.alpha - 1.0)) * 0.58;
+    float w_curr    = clamp(pc.alpha + occ_shift, 0.0, 1.0);
+
+    /* Soft fallback toward dominant side if residual warp error is high */
+    float dom_t    = (w_curr < 0.5) ? 0.0 : 1.0;
+    float mismatch = smoothstep(0.055, max(0.16, pc.sad_thresh * 0.58), err_w);
+    w_curr         = mix(w_curr, dom_t, mismatch * 0.78);
+
+    vec3 out_rgb = mix(c0, c1, w_curr);
+
+    /* 3-Way Anti-Halo Median Filter in Silhouette Shear Zones (suppresses rubber-sheet jelly!) */
+    if (shear_m > 0.16) {
+        vec2 uv_bg = (occ_bias >= 0.0)
+            ? clamp(uv + (1.0 - pc.alpha) * v_pan * inv_l0, vec2(0.0005), vec2(0.9995))
+            : clamp(uv - pc.alpha * v_pan * inv_l0, vec2(0.0005), vec2(0.9995));
+        vec3 c_bg = (occ_bias >= 0.0)
+            ? textureLod(sampler2D(u_curr_color, u_samp_lin), uv_bg, 0.0).rgb
+            : textureLod(sampler2D(u_prev_color, u_samp_lin), uv_bg, 0.0).rgb;
+        vec3 c_anti_halo = med3(c0, c1, c_bg);
+        float halo_w = clamp(shear_m * (0.35 + 0.65 * smoothstep(0.03, 0.12, err_w)), 0.0, 0.80);
+        out_rgb = mix(out_rgb, c_anti_halo, halo_w);
+    }
+
+    imageStore(u_out_color, pos, vec4(out_rgb, 1.0));
+}

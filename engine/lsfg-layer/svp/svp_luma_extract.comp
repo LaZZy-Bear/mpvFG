@@ -1,0 +1,34 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_in_color;
+layout(set = 0, binding = 2, rg16f) uniform writeonly image2D u_out_le;
+
+layout(push_constant) uniform Push {
+    int width;
+    int height;
+    float inv_w;
+    float inv_h;
+} pc;
+
+mediump float calc_luma(mediump vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+    mediump vec3 c0 = textureLod(sampler2D(u_in_color, u_samp_lin), uv, 0.0).rgb;
+    mediump vec3 cr = textureLod(sampler2D(u_in_color, u_samp_lin), uv + vec2(pc.inv_w, 0.0), 0.0).rgb;
+    mediump vec3 cd = textureLod(sampler2D(u_in_color, u_samp_lin), uv + vec2(0.0, pc.inv_h), 0.0).rgb;
+
+    mediump float yc = calc_luma(c0);
+    mediump float gx = calc_luma(cr) - yc;
+    mediump float gy = calc_luma(cd) - yc;
+    mediump float edge = clamp(sqrt(gx * gx + gy * gy) * 3.4, 0.0, 1.0);
+
+    imageStore(u_out_le, pos, vec4(yc, edge, 0.0, 1.0));
+}

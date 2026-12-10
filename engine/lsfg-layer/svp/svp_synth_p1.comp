@@ -1,0 +1,41 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_prev_color;
+layout(set = 0, binding = 2) uniform texture2D u_curr_color;
+layout(set = 0, binding = 3) uniform texture2D u_prev_le;
+layout(set = 0, binding = 4) uniform texture2D u_curr_le;
+layout(set = 0, binding = 5, rgba8) uniform writeonly image2D u_out_color;
+
+layout(push_constant) uniform Push {
+    int width;
+    int height;
+    float inv_w;
+    float inv_h;
+    float alpha;
+    int algo;
+    float sad_thresh;
+    float smooth_str;
+} pc;
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+    vec4 c0 = textureLod(sampler2D(u_prev_color, u_samp_lin), uv, 0.0);
+    vec4 c1 = textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0);
+    vec2 le0 = textureLod(sampler2D(u_prev_le, u_samp_lin), uv, 0.0).rg;
+    vec2 le1 = textureLod(sampler2D(u_curr_le, u_samp_lin), uv, 0.0).rg;
+
+    float diff = abs(le1.r - le0.r) + 0.5 * abs(le1.g - le0.g);
+    float nearest_t = (pc.alpha < 0.5) ? 0.0 : 1.0;
+    float cut_w = smoothstep(pc.sad_thresh * 0.45, pc.sad_thresh, diff);
+    float eff_t = (pc.algo == 0)
+        ? mix(pc.alpha, nearest_t, clamp(cut_w + max(le0.g, le1.g) * 0.65, 0.0, 1.0))
+        : mix(pc.alpha, nearest_t, cut_w);
+
+    vec4 out_c = mix(c0, c1, eff_t);
+    imageStore(u_out_color, pos, vec4(out_c.rgb, 1.0));
+}

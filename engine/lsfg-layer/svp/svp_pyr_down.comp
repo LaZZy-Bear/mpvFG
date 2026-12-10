@@ -1,0 +1,36 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_src_le;
+layout(set = 0, binding = 2, rg16f) uniform writeonly image2D u_dst_le;
+
+layout(push_constant) uniform Push {
+    int dst_w;
+    int dst_h;
+    float dst_inv_w;
+    float dst_inv_h;
+    float src_inv_w;
+    float src_inv_h;
+} pc;
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.dst_w || pos.y >= pc.dst_h) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.dst_inv_w, pc.dst_inv_h);
+    vec2 off = vec2(pc.src_inv_w, pc.src_inv_h) * 0.75;
+
+    mediump vec2 s00 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2(-off.x, -off.y), 0.0).rg;
+    mediump vec2 s10 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2( off.x, -off.y), 0.0).rg;
+    mediump vec2 s01 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2(-off.x,  off.y), 0.0).rg;
+    mediump vec2 s11 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2( off.x,  off.y), 0.0).rg;
+
+    mediump float luma  = 0.25 * (s00.r + s10.r + s01.r + s11.r);
+    mediump float avg_e = 0.25 * (s00.g + s10.g + s01.g + s11.g);
+    mediump float gx = 0.5 * ((s10.r + s11.r) - (s00.r + s01.r));
+    mediump float gy = 0.5 * ((s01.r + s11.r) - (s00.r + s10.r));
+    mediump float coarse_e = clamp(max(avg_e * 0.85, sqrt(gx * gx + gy * gy) * 2.4), 0.0, 1.0);
+
+    imageStore(u_dst_le, pos, vec4(luma, coarse_e, 0.0, 1.0));
+}

@@ -1,0 +1,84 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_prev_color;
+layout(set = 0, binding = 2) uniform texture2D u_curr_color;
+layout(set = 0, binding = 3) uniform texture2D u_prev_le;
+layout(set = 0, binding = 4) uniform texture2D u_curr_le;
+
+layout(std430, set = 0, binding = 5) readonly buffer SvpState {
+    vec2  pan_uv;
+    vec2  pan_px;
+    float best_sad;
+    float zero_sad;
+    float scene_cut;
+    float pan_conf;
+} st;
+
+layout(set = 0, binding = 6, rgba8) uniform writeonly image2D u_out_color;
+
+layout(push_constant) uniform Push {
+    int width;
+    int height;
+    float inv_w;
+    float inv_h;
+    float alpha;
+    int algo;
+    float sad_thresh;
+    float smooth_str;
+} pc;
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+
+    /* 1. Instant GPU Scene-Cut Fallback: output crisp clean frame without warping/ghosting */
+    if (st.scene_cut > 0.5) {
+        vec4 clean_c = (pc.alpha < 0.5)
+            ? textureLod(sampler2D(u_prev_color, u_samp_lin), uv, 0.0)
+            : textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0);
+        imageStore(u_out_color, pos, vec4(clean_c.rgb, 1.0));
+        return;
+    }
+
+    vec2 pan = st.pan_uv;
+    vec2 uv0_pan = clamp(uv - pc.alpha * pan, vec2(0.0005), vec2(0.9995));
+    vec2 uv1_pan = clamp(uv + (1.0 - pc.alpha) * pan, vec2(0.0005), vec2(0.9995));
+
+    vec2 le0_pan = textureLod(sampler2D(u_prev_le, u_samp_lin), uv0_pan, 0.0).rg;
+    vec2 le1_pan = textureLod(sampler2D(u_curr_le, u_samp_lin), uv1_pan, 0.0).rg;
+    float err_pan = abs(le1_pan.r - le0_pan.r) + 0.55 * abs(le1_pan.g - le0_pan.g);
+
+    vec2 le0_z = textureLod(sampler2D(u_prev_le, u_samp_lin), uv, 0.0).rg;
+    vec2 le1_z = textureLod(sampler2D(u_curr_le, u_samp_lin), uv, 0.0).rg;
+    float err_z = abs(le1_z.r - le0_z.r) + 0.55 * abs(le1_z.g - le0_z.g);
+
+    /* Protect static letterbox borders, TV logos & HUD from sliding during camera pan */
+    bool is_static_px = (length(st.pan_px) > 0.75) && (err_z < 0.024) && (err_z < err_pan * 0.55);
+    vec2 use_uv0 = is_static_px ? uv : uv0_pan;
+    vec2 use_uv1 = is_static_px ? uv : uv1_pan;
+    float active_err = is_static_px ? err_z : err_pan;
+    float active_edge = is_static_px ? max(le0_z.g, le1_z.g) : max(le0_pan.g, le1_pan.g);
+
+    vec4 c0 = textureLod(sampler2D(u_prev_color, u_samp_lin), use_uv0, 0.0);
+    vec4 c1 = textureLod(sampler2D(u_curr_color, u_samp_lin), use_uv1, 0.0);
+
+    float nearest_t = (pc.alpha < 0.5) ? 0.0 : 1.0;
+    float local_mismatch = smoothstep(0.05, max(0.14, pc.sad_thresh * 0.55), active_err);
+
+    float eff_t;
+    if (pc.algo == 0) {
+        /* Anime mode: keep pan-matched lines rock-solid, snap non-matching fast objects cleanly */
+        float line_guard = local_mismatch * clamp(0.45 + active_edge * 0.9, 0.0, 1.0);
+        eff_t = mix(pc.alpha, nearest_t, line_guard);
+    } else {
+        /* Movie mode: smooth bidirectional pan warp with soft mismatch fallback */
+        eff_t = mix(pc.alpha, nearest_t, local_mismatch * 0.85);
+    }
+
+    vec4 out_c = mix(c0, c1, eff_t);
+    imageStore(u_out_color, pos, vec4(out_c.rgb, 1.0));
+}

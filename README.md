@@ -1,0 +1,32 @@
+# mpvFG (SVP-Vulkan GPU MEMC + Native 10-bit Mod)
+
+An experimental Android mod based on **mpvRx** & **mpv**, featuring a custom **SVP-Vulkan GPU Frame Generation** layer and a **Native 10-bit (`p010`)** playback pipeline fix.
+
+> **Status:** Experimental Beta — Tested primarily on MediaTek Dimensity / ARM Mali-G615 (Android 16, 16 KB page size). Feedback on Adreno (Snapdragon) and Xclipse (Exynos) devices is welcome!
+
+## ✨ Key Features
+- **SVP-Vulkan GPU Frame Generation (`libVkLayer_lsfg`):** Custom Vulkan Compute MEMC engine (no external `Lossless.dll` required).
+- **Eco-FP16 Optimization:** Ultra-low GPU overhead (~2.5–3.5 ms/frame on Mali-G615 at 120Hz) with Early-Out static block skipping.
+- **One-Shot Auto-Detect (Anime / Movie):** Samples true L0 frames to detect film grain & 12fps anime cadence, then locks the winning mode to eliminate mid-playback flickering and drop analysis overhead to 0%.
+- **Native 10-bit (`p010`) Pipeline Fix:** Preserves true 10-bit video output instead of downconverting to 8-bit.
+- **Material 3 Frame Generation Settings UI:** Configure multiplier, target FPS, algorithm, and display refresh rate directly inside **Settings → Frame Generation**.
+- **Plug-and-Play Auto-Init:** Automatically creates `/sdcard/mpv/lsfg.conf` on first launch (after storage permission is granted) and auto-detects your screen's refresh rate.
+- **Android 15/16 Ready:** Built with 16 KB ELF page alignment and cleaned `DT_RUNPATH`.
+
+## 📱 Installation & Setup
+1. Download the latest APK from the **[Releases](../../releases)** page (requires `arm64-v8a` & Vulkan 1.2+).
+2. Open **mpvFG** and grant **All Files Access** permission.
+3. **Important (Preventing Block Artifacts):** Make sure your phone's system settings allow **mpvFG** to run at your screen's full refresh rate (e.g., 120Hz), and verify that `Display Refresh Rate (Hz)` in **Settings → Frame Generation** matches your actual display rate.
+
+## 📂 Repository Structure
+- `engine/lsfg-layer/` — SVP-Vulkan Compute MEMC layer (C & GLSL compute shaders)
+- `engine/vkshim/` — Vulkan loader shim (`libvkshim`)
+- `android/smali/com/svp/mpvfg/` — Native Material 3 Settings UI & `LsfgAutoInit`
+- `scripts/` — Build & APK patching automation scripts
+- `assets/` — App icon & example `lsfg.conf`
+
+## 🙏 Credits & License
+- **Mod & SVP-Vulkan Engine:** [LaZZyBear](https://github.com/LaZZy-Bear)
+- **Original App:** [mpvRx](https://github.com/Riteshp2001/mpvRx) by **Ritesh Pandit**
+- **Core Media Engine:** [mpv](https://mpv.io/) & [FFmpeg](https://ffmpeg.org/)
+- Licensed under **GPL-3.0** in compliance with upstream open-source projects.

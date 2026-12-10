@@ -1,0 +1,271 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_prev_l3;
+layout(set = 0, binding = 2) uniform texture2D u_curr_l3;
+layout(set = 0, binding = 3) uniform texture2D u_prev_l2;
+layout(set = 0, binding = 4) uniform texture2D u_curr_l2;
+
+layout(std430, set = 0, binding = 5) buffer SvpState {
+    vec2  pan_uv;
+    vec2  pan_px;
+    float best_sad;
+    float zero_sad;
+    float scene_cut;
+    float pan_conf;
+    uint  bad_blocks;
+    uint  total_blocks;
+    vec2  pad_st;       /* x = eff_algo (0=anime, 1=movie), y = locked (0/1) */
+    uint  sample_cnt;
+    uint  dup_cnt;
+    float flat_sum;
+    float grain_sum;
+    float ink_sum;
+    float anime_prob;
+} st;
+
+layout(set = 0, binding = 6) uniform texture2D u_curr_l0;
+
+layout(push_constant) uniform Push {
+    float l0_w;
+    float l0_h;
+    float l0_inv_w;
+    float l0_inv_h;
+    float l2_inv_w;
+    float l2_inv_h;
+    float l3_inv_w;
+    float l3_inv_h;
+    float sad_thresh;
+    int   reset_hist;
+    int   mv_blocks;
+    int   cfg_algo;
+    int   auto_phase;   /* 0=WAIT, 1=VOTE, 2=LOCK */
+    int   reset_algo;
+} pc;
+
+shared float s_cost[256];
+shared vec2  s_vec[256];
+shared float s_zero_sad;
+shared vec2  s_best_uv;
+shared uint  s_cls_valid;
+shared uint  s_cls_flat;
+shared uint  s_cls_grain;
+shared uint  s_cls_ink;
+shared int   s_locked;
+
+float eval_pan_l3(vec2 cand_uv, out float valid_w) {
+    mediump float sum_err = 0.0, w_sum = 0.0;
+    for (int iy = 0; iy < 6; iy++) {
+        float v = 0.17 + float(iy) * (0.66 / 5.0);
+        for (int ix = 0; ix < 8; ix++) {
+            float u = 0.14 + float(ix) * (0.72 / 7.0);
+            vec2 p0 = vec2(u, v) - 0.5 * cand_uv;
+            vec2 p1 = vec2(u, v) + 0.5 * cand_uv;
+            if (p0.x < 0.03 || p0.x > 0.97 || p0.y < 0.03 || p0.y > 0.97 ||
+                p1.x < 0.03 || p1.x > 0.97 || p1.y < 0.03 || p1.y > 0.97) continue;
+            mediump vec2 le0 = textureLod(sampler2D(u_prev_l3, u_samp_lin), p0, 0.0).rg;
+            mediump vec2 le1 = textureLod(sampler2D(u_curr_l3, u_samp_lin), p1, 0.0).rg;
+            if (max(le0.r, le1.r) < 0.018 && max(le0.g, le1.g) < 0.015) continue;
+            mediump float w = 0.25 + clamp(max(le0.g, le1.g) * 3.5, 0.0, 1.75);
+            mediump float d = abs(le1.r - le0.r) + 0.45 * abs(le1.g - le0.g);
+            sum_err += min(d, 0.13) * w;
+            w_sum += w;
+        }
+    }
+    valid_w = float(w_sum);
+    return (w_sum > 1.2) ? float(sum_err / w_sum) : 1.0;
+}
+
+float eval_pan_l2(vec2 cand_uv, out float raw_sad_out) {
+    mediump float sum_rob = 0.0, sum_raw = 0.0, w_sum = 0.0;
+    for (int iy = 0; iy < 7; iy++) {
+        float v = 0.16 + float(iy) * (0.68 / 6.0);
+        for (int ix = 0; ix < 10; ix++) {
+            float u = 0.13 + float(ix) * (0.74 / 9.0);
+            vec2 p0 = vec2(u, v) - 0.5 * cand_uv;
+            vec2 p1 = vec2(u, v) + 0.5 * cand_uv;
+            if (p0.x < 0.02 || p0.x > 0.98 || p0.y < 0.02 || p0.y > 0.98 ||
+                p1.x < 0.02 || p1.x > 0.98 || p1.y < 0.02 || p1.y > 0.98) continue;
+            mediump vec2 le0 = textureLod(sampler2D(u_prev_l2, u_samp_lin), p0, 0.0).rg;
+            mediump vec2 le1 = textureLod(sampler2D(u_curr_l2, u_samp_lin), p1, 0.0).rg;
+            if (max(le0.r, le1.r) < 0.018 && max(le0.g, le1.g) < 0.015) continue;
+            mediump float w = 0.20 + clamp(max(le0.g, le1.g) * 4.0, 0.0, 1.80);
+            mediump float d = abs(le1.r - le0.r) + 0.45 * abs(le1.g - le0.g);
+            sum_rob += min(d, 0.11) * w;
+            sum_raw += d * w;
+            w_sum += w;
+        }
+    }
+    raw_sad_out = (w_sum > 1.2) ? float(sum_raw / w_sum) : 0.0;
+    return (w_sum > 1.2) ? float(sum_rob / w_sum) : 1.0;
+}
+
+void main() {
+    uint tid = gl_LocalInvocationIndex;
+    int gx = int(gl_LocalInvocationID.x);
+    int gy = int(gl_LocalInvocationID.y);
+
+    if (tid == 0u) {
+        s_cls_valid = 0u; s_cls_flat = 0u; s_cls_grain = 0u; s_cls_ink = 0u;
+        s_locked = (pc.reset_algo != 0) ? 0 : ((st.pad_st.y > 0.5) ? 1 : 0);
+    }
+    barrier();
+
+    /* Sharp L0 Probe: runs ONLY during the 15s VOTE phase (0% GPU cost in WAIT & LOCKED!) */
+    if (pc.cfg_algo == 2 && pc.auto_phase == 1 && s_locked == 0) {
+        vec2 uv_c = vec2(0.12 + float(gx) * (0.76 / 15.0), 0.16 + float(gy) * (0.68 / 15.0));
+        vec2 d0   = vec2(pc.l0_inv_w, pc.l0_inv_h);
+        mediump vec2 c0 = textureLod(sampler2D(u_curr_l0, u_samp_lin), uv_c, 0.0).rg;
+        mediump vec2 c1 = textureLod(sampler2D(u_curr_l0, u_samp_lin), uv_c + vec2(-d0.x, 0.0), 0.0).rg;
+        mediump vec2 c2 = textureLod(sampler2D(u_curr_l0, u_samp_lin), uv_c + vec2( d0.x, 0.0), 0.0).rg;
+        mediump vec2 c3 = textureLod(sampler2D(u_curr_l0, u_samp_lin), uv_c + vec2(0.0, -d0.y), 0.0).rg;
+        mediump vec2 c4 = textureLod(sampler2D(u_curr_l0, u_samp_lin), uv_c + vec2(0.0,  d0.y), 0.0).rg;
+
+        mediump float y_min = min(c0.r, min(min(c1.r, c2.r), min(c3.r, c4.r)));
+        mediump float y_max = max(c0.r, max(max(c1.r, c2.r), max(c3.r, c4.r)));
+        mediump float y_avg = 0.2 * (c0.r + c1.r + c2.r + c3.r + c4.r);
+        mediump float e_min = min(c0.g, min(min(c1.g, c2.g), min(c3.g, c4.g)));
+        mediump float e_max = max(c0.g, max(max(c1.g, c2.g), max(c3.g, c4.g)));
+        mediump float y_span = y_max - y_min;
+
+        if (y_avg > 0.05 && y_avg < 0.96) {
+            atomicAdd(s_cls_valid, 1u);
+            if (y_span < 0.0085 && e_max < 0.025) atomicAdd(s_cls_flat, 1u);
+            if (y_span >= 0.010 && y_span <= 0.085 && e_max < 0.14) atomicAdd(s_cls_grain, 1u);
+            if (e_max > 0.20 && e_min < 0.045) atomicAdd(s_cls_ink, 1u);
+        }
+    }
+
+    vec2 prev_uv = vec2(0.0);
+    if (pc.reset_hist == 0) {
+        vec2 tmp = st.pan_uv;
+        if (!isnan(tmp.x) && !isnan(tmp.y) && abs(tmp.x) < 0.20 && abs(tmp.y) < 0.20) prev_uv = tmp;
+    }
+
+    vec2 l3_step = vec2(pc.l3_inv_w, pc.l3_inv_h) * 1.5;
+    vec2 cand_l3 = vec2(float(gx) - 7.5, float(gy) - 7.5) * l3_step;
+    if (gx == 7 && gy == 7) cand_l3 = vec2(0.0);
+    if (gx == 8 && gy == 8) cand_l3 = prev_uv;
+
+    float vw = 0.0;
+    float c_l3 = eval_pan_l3(cand_l3, vw);
+    if (gx == 7 && gy == 7) c_l3 -= 0.0012;
+    c_l3 += 0.015 * length(cand_l3 - prev_uv);
+
+    s_cost[tid] = (vw > 1.2) ? c_l3 : 10.0;
+    s_vec[tid]  = (vw > 1.2) ? cand_l3 : vec2(0.0);
+    if (gx == 7 && gy == 7) {
+        float raw0 = 0.0;
+        eval_pan_l2(vec2(0.0), raw0);
+        s_zero_sad = raw0;
+    }
+    barrier();
+
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (tid < stride && s_cost[tid + stride] < s_cost[tid]) {
+            s_cost[tid] = s_cost[tid + stride]; s_vec[tid] = s_vec[tid + stride];
+        }
+        barrier();
+    }
+    if (tid == 0u) s_best_uv = s_vec[0];
+    barrier();
+
+    vec2 l2_step = vec2(pc.l2_inv_w, pc.l2_inv_h) * 0.25;
+    vec2 cand_l2 = s_best_uv + vec2(float(gx) - 7.5, float(gy) - 7.5) * l2_step;
+    if (gx == 0 && gy == 0) cand_l2 = vec2(0.0);
+
+    float raw_sad = 0.0;
+    float c_l2 = eval_pan_l2(cand_l2, raw_sad);
+    if (gx == 0 && gy == 0) c_l2 -= 0.0010;
+    c_l2 += 0.010 * length(cand_l2 - prev_uv);
+
+    s_cost[tid] = c_l2; s_vec[tid] = cand_l2;
+    barrier();
+
+    for (uint stride = 128u; stride > 0u; stride >>= 1u) {
+        if (tid < stride && s_cost[tid + stride] < s_cost[tid]) {
+            s_cost[tid] = s_cost[tid + stride]; s_vec[tid] = s_vec[tid + stride];
+        }
+        barrier();
+    }
+
+    if (tid == 0u) {
+        vec2 win_uv = s_vec[0];
+        float win_raw = 0.0;
+        eval_pan_l2(win_uv, win_raw);
+        float z_sad = s_zero_sad;
+
+        vec2 win_px = win_uv * vec2(pc.l0_w, pc.l0_h);
+        if (length(win_px) < 0.55 && z_sad <= win_raw + 0.0025) {
+            win_uv = vec2(0.0); win_px = vec2(0.0); win_raw = z_sad;
+        }
+
+        float cut_lim = mix(0.085, 0.30, clamp(pc.sad_thresh, 0.10, 1.0));
+        float is_cut  = (win_raw > cut_lim && win_raw > 0.105) ? 1.0 : 0.0;
+        if (is_cut > 0.5) { win_uv = vec2(0.0); win_px = vec2(0.0); }
+
+        int   locked = s_locked;
+        uint  scnt   = (pc.reset_algo != 0) ? 0u   : st.sample_cnt;
+        uint  dcnt   = (pc.reset_algo != 0) ? 0u   : st.dup_cnt;
+        float fsum   = (pc.reset_algo != 0) ? 0.0  : st.flat_sum;
+        float gsum   = (pc.reset_algo != 0) ? 0.0  : st.grain_sum;
+        float isum   = (pc.reset_algo != 0) ? 0.0  : st.ink_sum;
+        float prob   = (pc.reset_algo != 0) ? 0.50 : st.anime_prob;
+        int   cur_a  = (pc.reset_algo != 0) ? 0    : ((st.pad_st.x > 0.5) ? 1 : 0);
+
+        if (pc.cfg_algo != 2) {
+            cur_a = pc.cfg_algo; prob = (pc.cfg_algo == 0) ? 1.0 : 0.0; locked = 1;
+        } else if (locked == 0) {
+            if (pc.auto_phase == 0) {
+                /* WAIT phase: stay in crisp anime mode during intro/logos */
+                cur_a = 0;
+            } else if (pc.auto_phase == 1) {
+                /* VOTE phase: collect L0 grain/flat/ink + 12fps duplicate cadence */
+                cur_a = 0;
+                if (s_cls_valid >= 40u && is_cut < 0.5) {
+                    float vf = float(s_cls_valid);
+                    fsum += float(s_cls_flat)  / vf;
+                    gsum += float(s_cls_grain) / vf;
+                    isum += float(s_cls_ink)   / vf;
+                    if (z_sad < 0.0022 && length(win_px) < 0.25) dcnt += 1u;
+                    scnt += 1u;
+
+                    float af = fsum / float(scnt);
+                    float ag = gsum / float(scnt);
+                    float ai = isum / float(scnt);
+                    float dr = float(dcnt) / float(scnt);
+                    float cel_r = af / max(af + ag, 0.05);
+                    float ink_b = clamp((ai - 0.025) * 3.0, 0.0, 0.25);
+                    float dup_b = clamp((dr - 0.08)  * 1.2, 0.0, 0.30);
+                    prob = clamp(cel_r * 0.75 + ink_b + dup_b, 0.0, 1.0);
+                }
+            } else {
+                /* LOCK phase: finalize winner once and lock permanently! */
+                if (scnt > 0u) {
+                    cur_a = (prob >= 0.52) ? 0 : 1;
+                } else {
+                    cur_a = 0;
+                }
+                locked = 1;
+            }
+        }
+
+        float conf = (z_sad > 0.004) ? clamp((z_sad - win_raw) / max(z_sad, 0.02), 0.0, 1.0) : 1.0;
+        st.pan_uv       = win_uv;
+        st.pan_px       = win_px;
+        st.best_sad     = win_raw;
+        st.zero_sad     = z_sad;
+        st.scene_cut    = is_cut;
+        st.pan_conf     = conf;
+        st.bad_blocks   = 0u;
+        st.total_blocks = uint(max(pc.mv_blocks, 1));
+        st.pad_st       = vec2(float(cur_a), float(locked));
+        st.sample_cnt   = scnt;
+        st.dup_cnt      = dcnt;
+        st.flat_sum     = fsum;
+        st.grain_sum    = gsum;
+        st.ink_sum      = isum;
+        st.anime_prob   = prob;
+    }
+}

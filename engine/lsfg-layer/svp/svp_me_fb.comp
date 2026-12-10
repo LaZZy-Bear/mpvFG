@@ -1,0 +1,152 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_tmp_fwd;
+layout(set = 0, binding = 2) uniform texture2D u_tmp_bwd;
+layout(set = 0, binding = 3) uniform texture2D u_prev_l2;
+layout(set = 0, binding = 4) uniform texture2D u_curr_l2;
+
+layout(std430, set = 0, binding = 5) buffer SvpState {
+    vec2  pan_uv;
+    vec2  pan_px;
+    float best_sad;
+    float zero_sad;
+    float scene_cut;
+    float pan_conf;
+    uint  bad_blocks;
+    uint  total_blocks;
+    vec2  pad_st;
+} st;
+
+layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D u_out_fwd;
+layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D u_out_bwd;
+layout(set = 0, binding = 8, rgba16f) uniform writeonly image2D u_out_occ;
+layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D u_out_hist;
+
+layout(push_constant) uniform Push {
+    int   width;
+    int   height;
+    float inv_w;
+    float inv_h;
+    float l0_inv_w;
+    float l0_inv_h;
+    float smooth_str;
+    float bad_sad_lim;
+} pc;
+
+shared uint s_bad_cnt;
+
+#define SORT2(a, b) { mediump vec2 lo = min(a, b); mediump vec2 hi = max(a, b); a = lo; b = hi; }
+
+mediump vec2 fast_med9(mediump vec2 v[9]) {
+    SORT2(v[1], v[2]); SORT2(v[4], v[5]); SORT2(v[7], v[8]);
+    SORT2(v[0], v[1]); SORT2(v[3], v[4]); SORT2(v[6], v[7]);
+    SORT2(v[1], v[2]); SORT2(v[4], v[5]); SORT2(v[7], v[8]);
+    SORT2(v[0], v[3]); SORT2(v[5], v[8]); SORT2(v[4], v[7]);
+    SORT2(v[3], v[6]); SORT2(v[1], v[4]); SORT2(v[2], v[5]);
+    SORT2(v[4], v[7]); SORT2(v[4], v[2]); SORT2(v[6], v[4]);
+    SORT2(v[4], v[2]);
+    return v[4];
+}
+
+void main() {
+    uint tid = gl_LocalInvocationIndex;
+    if (tid == 0u) s_bad_cnt = 0u;
+    barrier();
+
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    bool is_active = (pos.x < pc.width && pos.y < pc.height);
+
+    if (is_active) {
+        vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+        vec2 l0_inv = vec2(pc.l0_inv_w, pc.l0_inv_h);
+        mediump vec2 pan_v = st.pan_px;
+
+        mediump vec2 c_ple = textureLod(sampler2D(u_prev_l2, u_samp_lin), uv, 0.0).rg;
+        mediump vec2 c_cle = textureLod(sampler2D(u_curr_l2, u_samp_lin), uv, 0.0).rg;
+
+        mediump vec2  nf[9];
+        mediump vec2  nb[9];
+        mediump vec2  raw_f[9];
+        mediump vec2  raw_b[9];
+        mediump vec2  avg_f = vec2(0.0);
+        mediump vec2  avg_b = vec2(0.0);
+        mediump float wf_sum = 0.0;
+        mediump float wb_sum = 0.0;
+        mediump float sad_f = 0.0;
+        mediump float sad_b = 0.0;
+
+        mediump vec2  fg_cand = pan_v;
+        mediump float fg_dev = 0.0;
+        int k = 0;
+
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                vec2 nuv = clamp(uv + vec2(float(dx) * pc.inv_w, float(dy) * pc.inv_h), vec2(0.002), vec2(0.998));
+                mediump vec4 mf = textureLod(sampler2D(u_tmp_fwd, u_samp_lin), nuv, 0.0);
+                mediump vec4 mb = textureLod(sampler2D(u_tmp_bwd, u_samp_lin), nuv, 0.0);
+                mediump vec2 ple = textureLod(sampler2D(u_prev_l2, u_samp_lin), nuv, 0.0).rg;
+                mediump vec2 cle = textureLod(sampler2D(u_curr_l2, u_samp_lin), nuv, 0.0).rg;
+
+                if (dx == 0 && dy == 0) { sad_f = mf.z; sad_b = mb.z; }
+
+                mediump float wf = exp(-abs(ple.r - c_ple.r) * 11.0) * (1.0 / (0.04 + mf.z)) * ((dx == 0 && dy == 0) ? 1.65 : 1.0);
+                mediump float wb = exp(-abs(cle.r - c_cle.r) * 11.0) * (1.0 / (0.04 + mb.z)) * ((dx == 0 && dy == 0) ? 1.65 : 1.0);
+
+                raw_f[k] = nf[k] = mf.xy;
+                raw_b[k] = nb[k] = mb.xy;
+                avg_f += mf.xy * wf; wf_sum += wf;
+                avg_b += mb.xy * wb; wb_sum += wb;
+
+                mediump float df = length(mf.xy - pan_v);
+                mediump float db = length(mb.xy - pan_v);
+                if (mf.z < 0.095 && df > fg_dev) { fg_dev = df; fg_cand = mf.xy; }
+                if (mb.z < 0.095 && db > fg_dev) { fg_dev = db; fg_cand = mb.xy; }
+                k++;
+            }
+        }
+        avg_f /= max(wf_sum, 0.001);
+        avg_b /= max(wb_sum, 0.001);
+
+        mediump vec2 med_f = fast_med9(nf);
+        mediump vec2 med_b = fast_med9(nb);
+        mediump float sm_f = 0.30 * float(pc.smooth_str);
+        mediump vec2 vf = mix(med_f, avg_f, (1.0 - smoothstep(0.6, 2.2, length(med_f - avg_f))) * sm_f);
+        mediump vec2 vb = mix(med_b, avg_b, (1.0 - smoothstep(0.6, 2.2, length(med_b - avg_b))) * sm_f);
+
+        mediump float max_shear = 0.0;
+        for (int i = 0; i < 9; i++) {
+            max_shear = max(max_shear, max(length(raw_f[i] - vf), length(raw_b[i] - vb)));
+        }
+        mediump float shear_mask = smoothstep(2.2, 8.5, max_shear);
+
+        mediump float div_f = (raw_f[5].x - raw_f[3].x) + (raw_f[7].y - raw_f[1].y);
+        mediump float div_b = (raw_b[5].x - raw_b[3].x) + (raw_b[7].y - raw_b[1].y);
+        mediump float div_occ = clamp((div_f + div_b) * 0.06, -0.55, 0.55);
+
+        vec2 uv_to_curr = clamp(uv + vec2(vf) * l0_inv, vec2(0.002), vec2(0.998));
+        mediump vec2 b_at_dst = textureLod(sampler2D(u_tmp_bwd, u_samp_lin), uv_to_curr, 0.0).xy;
+        mediump float conf_f  = clamp(1.0 - (length(vf - b_at_dst) / (2.2 + 0.15 * length(vf))) * 0.70, 0.0, 1.0);
+
+        vec2 uv_to_prev = clamp(uv - vec2(vb) * l0_inv, vec2(0.002), vec2(0.998));
+        mediump vec2 f_at_src = textureLod(sampler2D(u_tmp_fwd, u_samp_lin), uv_to_prev, 0.0).xy;
+        mediump float conf_b  = clamp(1.0 - (length(vb - f_at_src) / (2.2 + 0.15 * length(vb))) * 0.70, 0.0, 1.0);
+
+        mediump float occ_bias = clamp((conf_b - conf_f) * 1.15 + div_occ, -1.0, 1.0);
+
+        if (min(sad_f, sad_b) > float(pc.bad_sad_lim) && max(c_ple.r, c_cle.r) > 0.025) {
+            atomicAdd(s_bad_cnt, 1u);
+        }
+
+        imageStore(u_out_fwd,  pos, vec4(vf, sad_f, conf_f));
+        imageStore(u_out_bwd,  pos, vec4(vb, sad_b, conf_b));
+        imageStore(u_out_occ,  pos, vec4(fg_cand, occ_bias, shear_mask));
+        imageStore(u_out_hist, pos, vec4(vb, sad_b, conf_b));
+    }
+
+    barrier();
+    if (tid == 0u && s_bad_cnt > 0u) {
+        atomicAdd(st.bad_blocks, s_bad_cnt);
+    }
+}

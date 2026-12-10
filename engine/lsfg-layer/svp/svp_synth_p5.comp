@@ -1,0 +1,194 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_prev_color;
+layout(set = 0, binding = 2) uniform texture2D u_curr_color;
+layout(set = 0, binding = 3) uniform texture2D u_prev_le;
+layout(set = 0, binding = 4) uniform texture2D u_curr_le;
+layout(set = 0, binding = 5) uniform texture2D u_mv_fwd;
+layout(set = 0, binding = 6) uniform texture2D u_mv_bwd;
+layout(set = 0, binding = 7) uniform texture2D u_occ_map;
+
+layout(std430, set = 0, binding = 8) readonly buffer SvpState {
+    vec2  pan_uv;
+    vec2  pan_px;
+    float best_sad;
+    float zero_sad;
+    float scene_cut;
+    float pan_conf;
+    uint  bad_blocks;
+    uint  total_blocks;
+    vec2  pad_st;
+} st;
+
+layout(set = 0, binding = 9, rgba8) uniform writeonly image2D u_out_color;
+
+layout(push_constant) uniform Push {
+    int   width;
+    int   height;
+    float inv_w;
+    float inv_h;
+    float alpha;
+    int   algo;
+    float sad_thresh;
+    float smooth_str;
+} pc;
+
+mediump vec3 med3(mediump vec3 a, mediump vec3 b, mediump vec3 c) {
+    return max(min(a, b), min(max(a, b), c));
+}
+
+mediump vec3 sample_crisp_anime(texture2D tex, vec2 uv, vec2 inv_px, mediump float sharp_amt) {
+    mediump vec3 c = textureLod(sampler2D(tex, u_samp_lin), uv, 0.0).rgb;
+    if (sharp_amt < 0.02) return c;
+    mediump vec3 n1 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2(-inv_px.x, 0.0), 0.0).rgb;
+    mediump vec3 n2 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2( inv_px.x, 0.0), 0.0).rgb;
+    mediump vec3 n3 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2(0.0, -inv_px.y), 0.0).rgb;
+    mediump vec3 n4 = textureLod(sampler2D(tex, u_samp_lin), uv + vec2(0.0,  inv_px.y), 0.0).rgb;
+    mediump vec3 mn = min(c, min(min(n1, n2), min(n3, n4)));
+    mediump vec3 mx = max(c, max(max(n1, n2), max(n3, n4)));
+    mediump vec3 us = c + (c - 0.25 * (n1 + n2 + n3 + n4)) * sharp_amt;
+    return clamp(us, mn, mx);
+}
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+    vec2 inv_l0 = vec2(pc.inv_w, pc.inv_h);
+
+    float bad_ratio = float(st.bad_blocks) / max(float(st.total_blocks), 1.0);
+    float cut_ratio_lim = mix(0.18, 0.55, clamp(pc.sad_thresh, 0.10, 1.0));
+    if (st.scene_cut > 0.5 || bad_ratio > cut_ratio_lim) {
+        mediump vec4 clean_c = (pc.alpha < 0.5)
+            ? textureLod(sampler2D(u_prev_color, u_samp_lin), uv, 0.0)
+            : textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0);
+        imageStore(u_out_color, pos, vec4(clean_c.rgb, 1.0));
+        return;
+    }
+
+    vec2 v_pan = st.pan_px;
+    if (st.zero_sad < 0.0022 && length(v_pan) < 0.05) {
+        mediump vec4 mf0 = textureLod(sampler2D(u_mv_fwd, u_samp_lin), uv, 0.0);
+        mediump vec4 mb0 = textureLod(sampler2D(u_mv_bwd, u_samp_lin), uv, 0.0);
+        if (length(mf0.xy) < 0.12 && length(mb0.xy) < 0.12 && mf0.z < 0.006 && mb0.z < 0.006) {
+            mediump vec3 cs = textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0).rgb;
+            imageStore(u_out_color, pos, vec4(cs, 1.0));
+            return;
+        }
+    }
+
+    mediump vec4 occ = textureLod(sampler2D(u_occ_map, u_samp_lin), uv, 0.0);
+    vec2 v_fg_probe  = vec2(occ.xy);
+    mediump float occ_bias = occ.z;
+    mediump float shear_m  = occ.w;
+
+    mediump vec4 mf = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - pc.alpha * v_pan * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+    mediump vec4 mb = textureLod(sampler2D(u_mv_bwd, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * v_pan * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+
+    mf = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - pc.alpha * vec2(mf.xy) * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+    mb = textureLod(sampler2D(u_mv_bwd, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * vec2(mb.xy) * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+
+    mediump float alpha_m = float(pc.alpha);
+    mediump float wf = (mf.w + 0.15) * (1.0 - 0.45 * alpha_m) / (0.04 + mf.z);
+    mediump float wb = (mb.w + 0.15) * (0.55 + 0.45 * alpha_m) / (0.04 + mb.z);
+    vec2 win_v = (vec2(mf.xy) * float(wf) + vec2(mb.xy) * float(wb)) / max(float(wf + wb), 1e-4);
+
+    if (shear_m > 0.15) {
+        vec2 cands[3] = vec2[3](win_v, v_fg_probe, v_pan);
+        mediump float best_sc = 1000.0;
+        for (int i = 0; i < 3; i++) {
+            vec2 cv = cands[i];
+            mediump vec2 le0 = textureLod(sampler2D(u_prev_le, u_samp_lin), clamp(uv - pc.alpha * cv * inv_l0, vec2(0.001), vec2(0.999)), 0.0).rg;
+            mediump vec2 le1 = textureLod(sampler2D(u_curr_le, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * cv * inv_l0, vec2(0.001), vec2(0.999)), 0.0).rg;
+            mediump float sc = abs(le1.r - le0.r) + 0.60 * abs(le1.g - le0.g) + ((i == 0) ? -0.002 : 0.0);
+            if (sc < best_sc) {
+                best_sc = sc;
+                win_v = cv;
+            }
+        }
+    }
+
+    vec2 uv0 = clamp(uv - pc.alpha * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+    vec2 uv1 = clamp(uv + (1.0 - pc.alpha) * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+
+    mediump vec2 le0_w = textureLod(sampler2D(u_prev_le, u_samp_lin), uv0, 0.0).rg;
+    mediump vec2 le1_w = textureLod(sampler2D(u_curr_le, u_samp_lin), uv1, 0.0).rg;
+    mediump float err_w = abs(le1_w.r - le0_w.r) + 0.55 * abs(le1_w.g - le0_w.g);
+
+    if (length(win_v) > 0.75) {
+        mediump vec2 le0_z = textureLod(sampler2D(u_prev_le, u_samp_lin), uv, 0.0).rg;
+        mediump vec2 le1_z = textureLod(sampler2D(u_curr_le, u_samp_lin), uv, 0.0).rg;
+        mediump float err_z = abs(le1_z.r - le0_z.r) + 0.55 * abs(le1_z.g - le0_z.g);
+        if (err_z < 0.018 && err_z < err_w * 0.45) {
+            uv0 = uv;
+            uv1 = uv;
+            le0_w = le0_z;
+            le1_w = le1_z;
+            err_w = err_z;
+            shear_m = 0.0;
+            occ_bias = 0.0;
+        }
+    }
+
+    mediump float sad_th = float(pc.sad_thresh);
+
+    int eff_algo = (pc.algo == 2) ? ((st.pad_st.x > 0.5) ? 1 : 0) : pc.algo;
+    if (eff_algo == 0) {
+        bool use_curr;
+        if (occ_bias > 0.22)       use_curr = true;
+        else if (occ_bias < -0.22) use_curr = false;
+        else if (abs(pc.alpha - 0.5) > 0.04) use_curr = (pc.alpha > 0.5);
+        else use_curr = (mb.z < mf.z);
+
+        mediump float max_e = max(le0_w.g, le1_w.g);
+        mediump float crisp_boost = clamp(max_e * 0.85, 0.0, 0.55);
+
+        mediump vec3 c0 = textureLod(sampler2D(u_prev_color, u_samp_lin), uv0, 0.0).rgb;
+        mediump vec3 c1 = textureLod(sampler2D(u_curr_color, u_samp_lin), uv1, 0.0).rgb;
+        mediump vec3 c_dom = use_curr
+            ? sample_crisp_anime(u_curr_color, uv1, inv_l0, crisp_boost)
+            : sample_crisp_anime(u_prev_color, uv0, inv_l0, crisp_boost);
+
+        mediump float line_lock = clamp(smoothstep(0.06, 0.22, max_e) + shear_m * 0.85 + smoothstep(0.025, 0.075, err_w), 0.0, 1.0);
+        mediump vec3 out_rgb = mix(mix(c0, c1, alpha_m), c_dom, line_lock);
+
+        mediump float redraw_cut = smoothstep(max(0.12, sad_th * 0.42), max(0.22, sad_th * 0.72), err_w) * (1.0 - abs(occ_bias) * 0.6);
+        if (redraw_cut > 0.01) {
+            mediump vec3 c_orig = (pc.alpha < 0.5)
+                ? textureLod(sampler2D(u_prev_color, u_samp_lin), uv, 0.0).rgb
+                : textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0).rgb;
+            out_rgb = mix(out_rgb, c_orig, redraw_cut);
+        }
+
+        imageStore(u_out_color, pos, vec4(out_rgb, 1.0));
+        return;
+    }
+
+    mediump vec3 c0 = textureLod(sampler2D(u_prev_color, u_samp_lin), uv0, 0.0).rgb;
+    mediump vec3 c1 = textureLod(sampler2D(u_curr_color, u_samp_lin), uv1, 0.0).rgb;
+
+    mediump float occ_shift = occ_bias * (1.0 - abs(2.0 * alpha_m - 1.0)) * 0.58;
+    mediump float w_curr    = clamp(alpha_m + occ_shift, 0.0, 1.0);
+    mediump float dom_t     = (w_curr < 0.5) ? 0.0 : 1.0;
+    mediump float mismatch  = smoothstep(0.055, max(0.16, sad_th * 0.58), err_w);
+    w_curr                  = mix(w_curr, dom_t, mismatch * 0.78);
+
+    mediump vec3 out_rgb = mix(c0, c1, w_curr);
+
+    if (shear_m > 0.16) {
+        vec2 uv_bg = (occ_bias >= 0.0)
+            ? clamp(uv + (1.0 - pc.alpha) * v_pan * inv_l0, vec2(0.0005), vec2(0.9995))
+            : clamp(uv - pc.alpha * v_pan * inv_l0, vec2(0.0005), vec2(0.9995));
+        mediump vec3 c_bg = (occ_bias >= 0.0)
+            ? textureLod(sampler2D(u_curr_color, u_samp_lin), uv_bg, 0.0).rgb
+            : textureLod(sampler2D(u_prev_color, u_samp_lin), uv_bg, 0.0).rgb;
+        mediump vec3 c_anti_halo = med3(c0, c1, c_bg);
+        mediump float halo_w = clamp(shear_m * (0.35 + 0.65 * smoothstep(0.03, 0.12, err_w)), 0.0, 0.80);
+        out_rgb = mix(out_rgb, c_anti_halo, halo_w);
+    }
+
+    imageStore(u_out_color, pos, vec4(out_rgb, 1.0));
+}

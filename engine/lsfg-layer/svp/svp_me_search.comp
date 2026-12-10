@@ -1,0 +1,196 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_src_le;
+layout(set = 0, binding = 2) uniform texture2D u_ref_le;
+layout(set = 0, binding = 3) uniform texture2D u_parent_mv;
+layout(set = 0, binding = 4) uniform texture2D u_temporal_mv;
+
+layout(std430, set = 0, binding = 5) readonly buffer SvpState {
+    vec2  pan_uv;
+    vec2  pan_px;
+    float best_sad;
+    float zero_sad;
+    float scene_cut;
+    float pan_conf;
+    uint  bad_blocks;
+    uint  total_blocks;
+    vec2  pad_st;
+} st;
+
+layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D u_out_mv;
+
+layout(push_constant) uniform Push {
+    int   width;
+    int   height;
+    float inv_w;
+    float inv_h;
+    float ref_inv_w;
+    float ref_inv_h;
+    float l0_inv_w;
+    float l0_inv_h;
+    float scale_px;
+    float dir_sign;
+    float smooth_str;
+    int   has_parent;
+    int   use_temporal;
+    int   level_idx;
+} pc;
+
+mediump float patch_sad_5(vec2 uv, vec2 v_px, vec2 step_uv,
+                          mediump vec2 s0, mediump vec2 s1, mediump vec2 s2, mediump vec2 s3, mediump vec2 s4) {
+    vec2 ruv = uv + pc.dir_sign * v_px * vec2(pc.l0_inv_w, pc.l0_inv_h);
+    mediump float oob = (ruv.x < 0.002 || ruv.x > 0.998 || ruv.y < 0.002 || ruv.y > 0.998) ? 0.35 : 0.0;
+    ruv = clamp(ruv, vec2(0.002), vec2(0.998));
+
+    mediump vec2 r0 = textureLod(sampler2D(u_ref_le, u_samp_lin), ruv, 0.0).rg;
+    mediump vec2 r1 = textureLod(sampler2D(u_ref_le, u_samp_lin), ruv + vec2(-step_uv.x, 0.0), 0.0).rg;
+    mediump vec2 r2 = textureLod(sampler2D(u_ref_le, u_samp_lin), ruv + vec2( step_uv.x, 0.0), 0.0).rg;
+    mediump vec2 r3 = textureLod(sampler2D(u_ref_le, u_samp_lin), ruv + vec2(0.0, -step_uv.y), 0.0).rg;
+    mediump vec2 r4 = textureLod(sampler2D(u_ref_le, u_samp_lin), ruv + vec2(0.0,  step_uv.y), 0.0).rg;
+
+    mediump float d0 = abs(s0.r - r0.r) + 0.50 * abs(s0.g - r0.g);
+    mediump float d1 = abs(s1.r - r1.r) + 0.50 * abs(s1.g - r1.g);
+    mediump float d2 = abs(s2.r - r2.r) + 0.50 * abs(s2.g - r2.g);
+    mediump float d3 = abs(s3.r - r3.r) + 0.50 * abs(s3.g - r3.g);
+    mediump float d4 = abs(s4.r - r4.r) + 0.50 * abs(s4.g - r4.g);
+
+    return (2.0 * d0 + d1 + d2 + d3 + d4) * (1.0 / 6.0) + oob;
+}
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    if (st.scene_cut > 0.5) {
+        imageStore(u_out_mv, pos, vec4(0.0, 0.0, 1.0, 0.0));
+        return;
+    }
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+    vec2 step_uv = vec2(pc.ref_inv_w, pc.ref_inv_h) * 1.45;
+
+    mediump vec2 s0 = textureLod(sampler2D(u_src_le, u_samp_lin), uv, 0.0).rg;
+    mediump vec2 s1 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2(-step_uv.x, 0.0), 0.0).rg;
+    mediump vec2 s2 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2( step_uv.x, 0.0), 0.0).rg;
+    mediump vec2 s3 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2(0.0, -step_uv.y), 0.0).rg;
+    mediump vec2 s4 = textureLod(sampler2D(u_src_le, u_samp_lin), uv + vec2(0.0,  step_uv.y), 0.0).rg;
+
+    mediump float max_l = max(s0.r, max(max(s1.r, s2.r), max(s3.r, s4.r)));
+    mediump float loc_e = max(s0.g, 0.25 * (s1.g + s2.g + s3.g + s4.g));
+
+    if (max_l < 0.014 && loc_e < 0.012) {
+        mediump float z_sad = patch_sad_5(uv, vec2(0.0), step_uv, s0, s1, s2, s3, s4);
+        if (z_sad < 0.015) {
+            imageStore(u_out_mv, pos, vec4(0.0, 0.0, float(z_sad), 1.0));
+            return;
+        }
+    }
+
+    mediump float flat_boost = mix(2.7, 1.0, clamp(loc_e * 4.5, 0.0, 1.0));
+    mediump float lambda = (0.0005 + 0.0034 * float(pc.smooth_str)) * flat_boost;
+
+    vec2 pan_v = st.pan_px;
+    vec2 coh_anchor = pan_v;
+
+    vec2 cands[8];
+    cands[0] = pan_v;
+    cands[1] = vec2(0.0);
+    int n_cands = 2;
+
+    if (pc.has_parent != 0) {
+        vec2 p_off = vec2(pc.inv_w, pc.inv_h) * 2.0;
+        vec2 pv0 = textureLod(sampler2D(u_parent_mv, u_samp_lin), uv, 0.0).xy;
+        vec2 pv1 = textureLod(sampler2D(u_parent_mv, u_samp_lin), uv + vec2(-p_off.x, 0.0), 0.0).xy;
+        vec2 pv2 = textureLod(sampler2D(u_parent_mv, u_samp_lin), uv + vec2( p_off.x, 0.0), 0.0).xy;
+        vec2 pv3 = textureLod(sampler2D(u_parent_mv, u_samp_lin), uv + vec2(0.0, -p_off.y), 0.0).xy;
+        vec2 pv4 = textureLod(sampler2D(u_parent_mv, u_samp_lin), uv + vec2(0.0,  p_off.y), 0.0).xy;
+        coh_anchor = (2.0 * pv0 + pv1 + pv2 + pv3 + pv4) * (1.0 / 6.0);
+        cands[n_cands++] = pv0;
+        cands[n_cands++] = pv1;
+        cands[n_cands++] = pv2;
+        cands[n_cands++] = pv3;
+        cands[n_cands++] = pv4;
+    }
+
+    if (pc.use_temporal != 0) {
+        vec2 tuv = (pc.dir_sign > 0.0) ? uv : clamp(uv - pan_v * vec2(pc.l0_inv_w, pc.l0_inv_h), vec2(0.005), vec2(0.995));
+        vec2 tv = textureLod(sampler2D(u_temporal_mv, u_samp_lin), tuv, 0.0).xy;
+        cands[n_cands++] = (pc.dir_sign > 0.0) ? -tv : tv;
+    }
+
+    vec2 best_v = pan_v;
+    mediump float best_sad = 1.0;
+    mediump float best_cost = 1000.0;
+
+    for (int i = 0; i < n_cands; i++) {
+        vec2 cv = clamp(cands[i], vec2(-180.0), vec2(180.0));
+        mediump float sad = patch_sad_5(uv, cv, step_uv, s0, s1, s2, s3, s4);
+        mediump float reg = lambda * float(min(length(cv - coh_anchor), 32.0));
+        if (i == 0) reg -= 0.0018 * float(st.pan_conf);
+        if (i == 1) reg -= 0.0008;
+        mediump float cost = sad + reg;
+        if (cost < best_cost) {
+            best_cost = cost;
+            best_sad  = sad;
+            best_v    = cv;
+        }
+    }
+
+    if (best_sad < 0.0040 && length(best_v - coh_anchor) < 0.40) {
+        imageStore(u_out_mv, pos, vec4(best_v, float(best_sad), 1.0));
+        return;
+    }
+
+    const vec2 k_hex[6] = vec2[6](
+        vec2(-1.0,  0.0), vec2( 1.0,  0.0),
+        vec2(-0.5, -0.866), vec2( 0.5, -0.866),
+        vec2(-0.5,  0.866), vec2( 0.5,  0.866)
+    );
+    const vec2 k_dia[4] = vec2[4](
+        vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)
+    );
+
+    float rad1 = (pc.level_idx == 3) ? (pc.scale_px * 2.2) : 3.0;
+    vec2 center_v = best_v;
+    for (int i = 0; i < 6; i++) {
+        vec2 cv = clamp(center_v + k_hex[i] * rad1, vec2(-180.0), vec2(180.0));
+        mediump float sad = patch_sad_5(uv, cv, step_uv, s0, s1, s2, s3, s4);
+        mediump float cost = sad + lambda * float(min(length(cv - coh_anchor), 32.0));
+        if (cost < best_cost) {
+            best_cost = cost;
+            best_sad  = sad;
+            best_v    = cv;
+        }
+    }
+
+    float rad2 = (pc.level_idx == 3) ? 4.0 : 1.25;
+    center_v = best_v;
+    for (int i = 0; i < 4; i++) {
+        vec2 cv = clamp(center_v + k_dia[i] * rad2, vec2(-180.0), vec2(180.0));
+        mediump float sad = patch_sad_5(uv, cv, step_uv, s0, s1, s2, s3, s4);
+        mediump float cost = sad + lambda * float(min(length(cv - coh_anchor), 32.0));
+        if (cost < best_cost) {
+            best_cost = cost;
+            best_sad  = sad;
+            best_v    = cv;
+        }
+    }
+
+    if (pc.level_idx == 2) {
+        center_v = best_v;
+        for (int i = 0; i < 4; i++) {
+            vec2 cv = clamp(center_v + k_dia[i] * 0.5, vec2(-180.0), vec2(180.0));
+            mediump float sad = patch_sad_5(uv, cv, step_uv, s0, s1, s2, s3, s4);
+            mediump float cost = sad + lambda * float(min(length(cv - coh_anchor), 32.0));
+            if (cost < best_cost) {
+                best_cost = cost;
+                best_sad  = sad;
+                best_v    = cv;
+            }
+        }
+    }
+
+    imageStore(u_out_mv, pos, vec4(best_v, float(clamp(best_sad, 0.0, 1.0)), 1.0));
+}

@@ -1,0 +1,141 @@
+#version 450
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler u_samp_lin;
+layout(set = 0, binding = 1) uniform texture2D u_prev_color;
+layout(set = 0, binding = 2) uniform texture2D u_curr_color;
+layout(set = 0, binding = 3) uniform texture2D u_prev_le;
+layout(set = 0, binding = 4) uniform texture2D u_curr_le;
+layout(set = 0, binding = 5) uniform texture2D u_mv_fwd;
+layout(set = 0, binding = 6) uniform texture2D u_mv_bwd;
+
+layout(std430, set = 0, binding = 7) readonly buffer SvpState {
+    vec2  pan_uv;
+    vec2  pan_px;
+    float best_sad;
+    float zero_sad;
+    float scene_cut;
+    float pan_conf;
+} st;
+
+layout(set = 0, binding = 8, rgba8) uniform writeonly image2D u_out_color;
+
+layout(push_constant) uniform Push {
+    int   width;
+    int   height;
+    float inv_w;
+    float inv_h;
+    float alpha;
+    int   algo;
+    float sad_thresh;
+    float smooth_str;
+} pc;
+
+void main() {
+    ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
+    if (pos.x >= pc.width || pos.y >= pc.height) return;
+
+    vec2 uv = (vec2(pos) + 0.5) * vec2(pc.inv_w, pc.inv_h);
+    vec2 inv_l0 = vec2(pc.inv_w, pc.inv_h);
+
+    /* 1. Instant GPU Scene-Cut Fallback */
+    if (st.scene_cut > 0.5) {
+        vec4 clean_c = (pc.alpha < 0.5)
+            ? textureLod(sampler2D(u_prev_color, u_samp_lin), uv, 0.0)
+            : textureLod(sampler2D(u_curr_color, u_samp_lin), uv, 0.0);
+        imageStore(u_out_color, pos, vec4(clean_c.rgb, 1.0));
+        return;
+    }
+
+    /* 2. Time-aligned symmetric motion lookup + wide foreground motion probes */
+    vec2 v_pan = st.pan_px;
+    vec2 vf0 = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - pc.alpha * v_pan * inv_l0, vec2(0.001), vec2(0.999)), 0.0).xy;
+    vec2 vb0 = textureLod(sampler2D(u_mv_bwd, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * v_pan * inv_l0, vec2(0.001), vec2(0.999)), 0.0).xy;
+
+    /* Second fixed-point trajectory step */
+    vec4 mf = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv - pc.alpha * vf0 * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+    vec4 mb = textureLod(sampler2D(u_mv_bwd, u_samp_lin), clamp(uv + (1.0 - pc.alpha) * vb0 * inv_l0, vec2(0.001), vec2(0.999)), 0.0);
+
+    /* Wide probe for fast small objects crossing flat backgrounds */
+    vec2 best_fg_v = mf.xy;
+    float best_fg_dev = length(mf.xy - v_pan);
+    const vec2 p_dirs[4] = vec2[4](vec2(-8.0, 0.0), vec2(8.0, 0.0), vec2(0.0, -8.0), vec2(0.0, 8.0));
+    for (int i = 0; i < 4; i++) {
+        vec2 pf = textureLod(sampler2D(u_mv_fwd, u_samp_lin), clamp(uv + p_dirs[i] * inv_l0, vec2(0.001), vec2(0.999)), 0.0).xy;
+        vec2 pb = textureLod(sampler2D(u_mv_bwd, u_samp_lin), clamp(uv - p_dirs[i] * inv_l0, vec2(0.001), vec2(0.999)), 0.0).xy;
+        float df = length(pf - v_pan);
+        float db = length(pb - v_pan);
+        if (df > best_fg_dev) { best_fg_dev = df; best_fg_v = pf; }
+        if (db > best_fg_dev) { best_fg_dev = db; best_fg_v = pb; }
+    }
+
+    /* Evaluate candidate trajectories (1: Fused local, 2: Global pan, 3: Fast foreground probe) */
+    float wf = (mf.w + 0.15) * (1.0 - 0.5 * pc.alpha) / (0.04 + mf.z);
+    float wb = (mb.w + 0.15) * (0.5 + 0.5 * pc.alpha) / (0.04 + mb.z);
+    vec2 v_fused = (mf.xy * wf + mb.xy * wb) / max(wf + wb, 1e-4);
+
+    vec2 cand_v[3] = vec2[3](v_fused, v_pan, best_fg_v);
+    vec2 win_v = v_fused;
+    float win_score = 1e6;
+
+    for (int i = 0; i < 3; i++) {
+        vec2 cv = cand_v[i];
+        vec2 p0 = clamp(uv - pc.alpha * cv * inv_l0, vec2(0.001), vec2(0.999));
+        vec2 p1 = clamp(uv + (1.0 - pc.alpha) * cv * inv_l0, vec2(0.001), vec2(0.999));
+        vec2 le0 = textureLod(sampler2D(u_prev_le, u_samp_lin), p0, 0.0).rg;
+        vec2 le1 = textureLod(sampler2D(u_curr_le, u_samp_lin), p1, 0.0).rg;
+        float photo_err = abs(le1.r - le0.r) + 0.55 * abs(le1.g - le0.g);
+
+        /* Trajectory self-consistency check at endpoints */
+        vec2 f_end = textureLod(sampler2D(u_mv_fwd, u_samp_lin), p0, 0.0).xy;
+        vec2 b_end = textureLod(sampler2D(u_mv_bwd, u_samp_lin), p1, 0.0).xy;
+        float traj_err = (length(f_end - cv) + length(b_end - cv)) * 0.0045;
+        float prior = (i == 0) ? -0.003 : ((i == 1) ? -0.0015 * st.pan_conf : 0.004);
+        float score = photo_err + traj_err + prior;
+        if (score < win_score) {
+            win_score = score;
+            win_v = cv;
+        }
+    }
+
+    vec2 uv0 = clamp(uv - pc.alpha * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+    vec2 uv1 = clamp(uv + (1.0 - pc.alpha) * win_v * inv_l0, vec2(0.0005), vec2(0.9995));
+
+    /* Protect static letterbox bars & UI overlays */
+    vec2 le0_w = textureLod(sampler2D(u_prev_le, u_samp_lin), uv0, 0.0).rg;
+    vec2 le1_w = textureLod(sampler2D(u_curr_le, u_samp_lin), uv1, 0.0).rg;
+    float err_w = abs(le1_w.r - le0_w.r) + 0.55 * abs(le1_w.g - le0_w.g);
+
+    vec2 le0_z = textureLod(sampler2D(u_prev_le, u_samp_lin), uv, 0.0).rg;
+    vec2 le1_z = textureLod(sampler2D(u_curr_le, u_samp_lin), uv, 0.0).rg;
+    float err_z = abs(le1_z.r - le0_z.r) + 0.55 * abs(le1_z.g - le0_z.g);
+
+    bool lock_zero = (length(win_v) > 0.75) && (err_z < 0.018) && (err_z < err_w * 0.45);
+    if (lock_zero) {
+        uv0 = uv;
+        uv1 = uv;
+        err_w = err_z;
+    }
+
+    vec4 c0 = textureLod(sampler2D(u_prev_color, u_samp_lin), uv0, 0.0);
+    vec4 c1 = textureLod(sampler2D(u_curr_color, u_samp_lin), uv1, 0.0);
+
+    /* Occlusion-aware blend weight using Forward-Backward consistency confidence */
+    vec4 mf_end = textureLod(sampler2D(u_mv_fwd, u_samp_lin), uv0, 0.0);
+    vec4 mb_end = textureLod(sampler2D(u_mv_bwd, u_samp_lin), uv1, 0.0);
+    float cf = mf_end.w;
+    float cb_conf = mb_end.w;
+    float occ_bias = clamp((cb_conf - cf) * 0.85, -0.65, 0.65);
+    float base_t = clamp(pc.alpha + occ_bias * (1.0 - abs(2.0 * pc.alpha - 1.0)) * 0.5, 0.0, 1.0);
+
+    float nearest_t = (base_t < 0.5) ? 0.0 : 1.0;
+    float mismatch = smoothstep(0.055, max(0.15, pc.sad_thresh * 0.58), err_w);
+    float edge_m = max(le0_w.g, le1_w.g);
+
+    float eff_t = (pc.algo == 0)
+        ? mix(base_t, nearest_t, clamp(mismatch * (0.55 + edge_m * 0.85), 0.0, 1.0))
+        : mix(base_t, nearest_t, mismatch * 0.80);
+
+    vec4 out_c = mix(c0, c1, eff_t);
+    imageStore(u_out_color, pos, vec4(out_c.rgb, 1.0));
+}

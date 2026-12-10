@@ -1,0 +1,14 @@
+on=1
+mult=2
+target=0
+hz=120
+algo=auto
+auto_delay=30
+auto_scan=15
+fsr=0
+sharp=0
+scale=1.0
+smooth=1
+sad_cut=0
+sub_shield=1
+log=0
