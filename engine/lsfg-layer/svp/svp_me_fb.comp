@@ -101,8 +101,8 @@ void main() {
 
                 mediump float df = length(mf.xy - pan_v);
                 mediump float db = length(mb.xy - pan_v);
-                if (mf.z < 0.18 && df > fg_dev) { fg_dev = df; fg_cand = mf.xy; }
-                if (mb.z < 0.18 && db > fg_dev) { fg_dev = db; fg_cand = mb.xy; }
+                if (mf.z < 0.095 && df > fg_dev) { fg_dev = df; fg_cand = mf.xy; }
+                if (mb.z < 0.095 && db > fg_dev) { fg_dev = db; fg_cand = mb.xy; }
                 k++;
             }
         }
@@ -119,7 +119,7 @@ void main() {
         for (int i = 0; i < 9; i++) {
             max_shear = max(max_shear, max(length(raw_f[i] - vf), length(raw_b[i] - vb)));
         }
-        mediump float shear_mask = smoothstep(1.5, 6.5, max_shear);
+        mediump float shear_mask = smoothstep(2.2, 8.5, max_shear);
 
         mediump float div_f = (raw_f[5].x - raw_f[3].x) + (raw_f[7].y - raw_f[1].y);
         mediump float div_b = (raw_b[5].x - raw_b[3].x) + (raw_b[7].y - raw_b[1].y);

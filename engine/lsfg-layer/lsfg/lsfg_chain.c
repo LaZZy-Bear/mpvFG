@@ -60,7 +60,7 @@ static int lk_load(void) {
     static int state;
     if (!state) {
         state = 1;
-#define LK_LOAD(f) lk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f); if (!lk.f) { VRED("lsfg: no %s", #f); state = -1; }
+#define LK_LOAD(f) lk.f = (PFN_##f)vk.vkGetDeviceProcAddr(V.dev, #f); if (!lk.f) { VRED("mpvfg: no %s", #f); state = -1; }
         LSFG_FNS(LK_LOAD)
 #undef LK_LOAD
     }
@@ -77,7 +77,7 @@ static uint32_t groups(uint32_t size, uint32_t shift) { return (size + (1u << sh
 // ---------- Resources ----------
 static limg *img_new(lsfg_chain *c, VkExtent2D ext, VkFormat fmt) {
     if (c->bad) return NULL;
-    if (c->nimg >= MAX_IMAGES) { VRED("lsfg: more than %d images", MAX_IMAGES); c->bad = 1; return NULL; }
+    if (c->nimg >= MAX_IMAGES) { VRED("mpvfg: more than %d images", MAX_IMAGES); c->bad = 1; return NULL; }
     limg *im = &c->imgs[c->nimg++];
     im->ext = (VkExtent2D){ext.width ? ext.width : 1, ext.height ? ext.height : 1}; im->fmt = fmt;
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = fmt, .extent = {im->ext.width, im->ext.height, 1}, .mipLevels = 1, .arrayLayers = 1,
@@ -91,7 +91,7 @@ static limg *img_new(lsfg_chain *c, VkExtent2D ext, VkFormat fmt) {
     if (!r) r = vk.vkBindImageMemory(V.dev, im->img, im->mem, 0);
     VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = im->img, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     if (!r) r = vk.vkCreateImageView(V.dev, &vi, NULL, &im->view);
-    if (r) { VRED("lsfg: image %ux%u format %d: %d", im->ext.width, im->ext.height, fmt, r); c->bad = 1; return NULL; }
+    if (r) { VRED("mpvfg: image %ux%u format %d: %d", im->ext.width, im->ext.height, fmt, r); c->bad = 1; return NULL; }
     return im;
 }
 
@@ -100,7 +100,7 @@ static VkSampler sampler_new(lsfg_chain *c, VkSamplerAddressMode mode, VkCompare
         .addressModeU = mode, .addressModeV = mode, .addressModeW = mode, .compareOp = op, .maxLod = VK_LOD_CLAMP_NONE,
         .borderColor = white ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK};
     VkSampler s = VK_NULL_HANDLE;
-    if (vk.vkCreateSampler(V.dev, &si, NULL, &s)) { VRED("lsfg: sampler"); c->bad = 1; }
+    if (vk.vkCreateSampler(V.dev, &si, NULL, &s)) { VRED("mpvfg: sampler"); c->bad = 1; }
     return s;
 }
 
@@ -108,7 +108,7 @@ typedef struct { uint32_t input_offset[2], first_iter, first_iter_s, advanced_co
 _Static_assert(sizeof(lconst) == 48, "LsfgConstants");
 static VkDeviceSize ubo_get(lsfg_chain *c, float flow_scale, float ts, int fi, int fis) {
     for (int i = 0; i < c->nubo; i++) if (c->ubo[i].key.ts == ts && c->ubo[i].key.fi == fi && c->ubo[i].key.fis == fis) return c->ubo[i].off;
-    if (c->nubo >= MAX_UBO) { VRED("lsfg: more than %d constant blocks", MAX_UBO); c->bad = 1; return 0; }
+    if (c->nubo >= MAX_UBO) { VRED("mpvfg: more than %d constant blocks", MAX_UBO); c->bad = 1; return 0; }
     lubo *u = &c->ubo[c->nubo]; u->key.ts = ts; u->key.fi = fi; u->key.fis = fis; u->off = (VkDeviceSize)c->nubo * c->ustride; c->nubo++;
     lconst k = {{0, 0}, fi ? 1u : 0u, fis ? 1u : 0u, 0, 0, 1.0f / flow_scale, ts, c->ui_thresh_f, {0, 0, 0}};
     if (c->umap) memcpy(c->umap + u->off, &k, sizeof k);
@@ -150,14 +150,14 @@ static void pass_new(lsfg_chain *c, lpass *p, const lsfg_modules *mods, uint32_t
         .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = sm, .pName = "main"}, .layout = p->pl};
     if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &pi, NULL, &p->pipe);
     if (sm) vk.vkDestroyShaderModule(V.dev, sm, NULL);
-    if (r) { VRED("lsfg: pipeline of shader %u: %d", id, r); c->bad = 1; }
+    if (r) { VRED("mpvfg: pipeline of shader %u: %d", id, r); c->bad = 1; }
 }
 static VkDescriptorSet set_new(lsfg_chain *c, const lpass *p) {
     if (c->bad) return VK_NULL_HANDLE;
     VkDescriptorSet s = VK_NULL_HANDLE;
     VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = c->pool, .descriptorSetCount = 1, .pSetLayouts = &p->dsl};
     VkResult r = vk.vkAllocateDescriptorSets(V.dev, &ai, &s);
-    if (r) { VRED("lsfg: descriptor set: %d", r); c->bad = 1; }
+    if (r) { VRED("mpvfg: descriptor set: %d", r); c->bad = 1; }
     return s;
 }
 
@@ -229,7 +229,7 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
     lwriter w;
     VkDescriptorPoolSize ps[4] = {{S_UBO, DESCRIPTORS_PER_TYPE}, {S_SMP, DESCRIPTORS_PER_TYPE}, {S_TEX, DESCRIPTORS_PER_TYPE}, {S_STO, DESCRIPTORS_PER_TYPE}};
     VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = FIXED_SETS + SETS_PER_SLOT * LSFG_GENERATION_SLOTS, .poolSizeCount = 4, .pPoolSizes = ps};
-    if (vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &c->pool)) { VRED("lsfg: descriptor pool"); c->bad = 1; }
+    if (vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &c->pool)) { VRED("mpvfg: descriptor pool"); c->bad = 1; }
     c->samp = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, 0);
     c->samp_border = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_COMPARE_OP_NEVER, 1);
     c->samp_edge = sampler_new(c, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_COMPARE_OP_ALWAYS, 0);
@@ -243,7 +243,7 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
     if (!r) r = vk.vkAllocateMemory(V.dev, &ai, NULL, &c->umem);
     if (!r) r = vk.vkBindBufferMemory(V.dev, c->ubuf, c->umem, 0);
     void *map = NULL; if (!r) r = vk.vkMapMemory(V.dev, c->umem, 0, VK_WHOLE_SIZE, 0, &map);
-    if (r) { VRED("lsfg: uniform buffer: %d", r); c->bad = 1; } else c->umap = map;
+    if (r) { VRED("mpvfg: uniform buffer: %d", r); c->bad = 1; } else c->umap = map;
 
     // Inputs & Dummy Image (1x1 RGBA16F)
     for (int i = 0; i < 2; i++) c->frames[i] = img_new(c, ext, LSFG_FORMAT);
@@ -414,10 +414,10 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
         }
         VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb};
         if (!r) { pthread_mutex_lock(&V.qmu); r = vk.vkQueueSubmit(V.q, 1, &si, VK_NULL_HANDLE); pthread_mutex_unlock(&V.qmu); if (!r && !vka_queue_idle()) r = VK_TIMEOUT; }
-        if (r) { VRED("lsfg: layout setup: %d", r); c->bad = 1; }
+        if (r) { VRED("mpvfg: layout setup: %d", r); c->bad = 1; }
     }
     if (c->bad) { lsfg_chain_free(c); return NULL; }
-    VLOG("lsfg [%s %s]: chain %ux%u, flow %ux%u (scale %.2f, ui_thresh %.2f): %d images, %d constant blocks", use_q ? "QUALITY v3.1" : "PERF v3.1P", use_fp16 ? "FP16" : "FP32", ext.width, ext.height, c->flow_ext.width, c->flow_ext.height, flow_scale, c->ui_thresh_f, c->nimg, c->nubo);
+    VLOG("mpvfg [%s %s]: chain %ux%u, flow %ux%u (scale %.2f, ui_thresh %.2f): %d images, %d constant blocks", use_q ? "QUALITY v3.1" : "PERF v3.1P", use_fp16 ? "FP16" : "FP32", ext.width, ext.height, c->flow_ext.width, c->flow_ext.height, flow_scale, c->ui_thresh_f, c->nimg, c->nubo);
     return c;
 }
 

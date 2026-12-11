@@ -27,11 +27,11 @@ static void lsfg_poll_conf(void) {
     last_check = ts.tv_sec;
 
     struct stat st;
-    if (stat("/sdcard/mpv/lsfg.conf", &st) != 0) return;
+    if (stat("/sdcard/mpv/mpvfg.conf", &st) != 0) return;
     if (st.st_mtime == last_mtime) return;
     last_mtime = st.st_mtime;
 
-    FILE *f = fopen("/sdcard/mpv/lsfg.conf", "r");
+    FILE *f = fopen("/sdcard/mpv/mpvfg.conf", "r");
     if (!f) return;
     char line[CONF_LINE_LEN];
     while (fgets(line, sizeof(line), f)) {
@@ -41,9 +41,10 @@ static void lsfg_poll_conf(void) {
         if (sscanf(line, "fsr=%d", &val) == 1)        atomic_store(&g_fsr, val ? 1 : 0);
         if (sscanf(line, "sharp=%d", &val) == 1)      atomic_store(&g_sharp, val < 0 ? 0 : (val > 100 ? 100 : val));
         if (sscanf(line, "sub_shield=%d", &val) == 1) atomic_store(&g_sub_shield, val < 0 ? 0 : (val > 2 ? 2 : val));
-        if (sscanf(line, "mult=%d", &val) == 1)       atomic_store(&g_mult, val < 2 ? 2 : (val > 5 ? 5 : val));
+        if (sscanf(line, "mult=%d", &val) == 1)       atomic_store(&g_mult, val < 2 ? 2 : (val > 4 ? 4 : val));
         if (sscanf(line, "target=%d", &val) == 1)     atomic_store(&g_target, val < 0 ? 0 : val);
         if (sscanf(line, "scale=%d", &val) == 1)      atomic_store(&g_scale, val < 35 ? 35 : (val > 100 ? 100 : val));
+        if (sscanf(line, "flow=%d", &val) == 1)       atomic_store(&g_flow, val < 20 ? 20 : (val > 100 ? 100 : val));
         if (sscanf(line, "hz=%d", &val) == 1)         atomic_store(&g_hz, val < 60 ? 60 : (val > 240 ? 240 : val));
         if (sscanf(line, "quality=%d", &val) == 1)    atomic_store(&g_quality, val ? 1 : 0);
         if (sscanf(line, "fp16=%d", &val) == 1)       atomic_store(&g_fp16, val ? 1 : 0);
@@ -59,10 +60,9 @@ static void lsfg_poll_conf(void) {
     }
     fclose(f);
     int al_ = atomic_load(&g_algo);
-    VLOG("Loaded lsfg.conf -> on=%d, mult=%d, target=%d, hz=%d, algo=%s(delay=%ds,scan=%ds), sad_cut=%d, smooth=%d, fsr=%d, sharp=%d%%, sub_shield=%d, scale=%d%%",
-         atomic_load(&g_on), atomic_load(&g_mult), atomic_load(&g_target), atomic_load(&g_hz),
-         (al_ == 2 ? "auto" : (al_ ? "movie" : "anime")),
+    VLOG("Reloaded mpvfg.conf -> on=%d, algo=%s(delay=%ds,scan=%ds), sad_cut=%d, smooth=%d, fsr=%d, sharp=%d%%, sub_shield=%d, scale=%d%%, hz=%d",
+         atomic_load(&g_on), (al_ == 2 ? "auto" : (al_ ? "movie" : "anime")),
          atomic_load(&g_auto_delay), atomic_load(&g_auto_scan),
          atomic_load(&g_sad_cut), atomic_load(&g_smooth),
-         atomic_load(&g_fsr), atomic_load(&g_sharp), atomic_load(&g_sub_shield), atomic_load(&g_scale));
+         atomic_load(&g_fsr), atomic_load(&g_sharp), atomic_load(&g_sub_shield), atomic_load(&g_scale), atomic_load(&g_hz));
 }

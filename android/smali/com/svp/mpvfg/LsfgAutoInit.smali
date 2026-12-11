@@ -7,7 +7,7 @@
 
     :try_start_0
     new-instance v0, Ljava/io/File;
-    const-string v1, "/sdcard/mpv/lsfg.conf"
+    const-string v1, "/sdcard/mpv/mpvfg.conf"
     invoke-direct {v0, v1}, Ljava/io/File;-><init>(Ljava/lang/String;)V
     invoke-virtual {v0}, Ljava/io/File;->exists()Z
     move-result v1

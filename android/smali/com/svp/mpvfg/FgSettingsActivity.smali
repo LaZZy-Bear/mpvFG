@@ -333,7 +333,7 @@
     invoke-direct {p0}, Lcom/svp/mpvfg/FgSettingsActivity;->resetDefaults()V
     :try_start_rd
     new-instance v0, Ljava/io/File;
-    const-string v1, "/sdcard/mpv/lsfg.conf"
+    const-string v1, "/sdcard/mpv/mpvfg.conf"
     invoke-direct {v0, v1}, Ljava/io/File;-><init>(Ljava/lang/String;)V
     invoke-virtual {v0}, Ljava/io/File;->exists()Z
     move-result v1
@@ -699,7 +699,7 @@
     invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
     new-instance v2, Ljava/io/FileWriter;
-    const-string v3, "/sdcard/mpv/lsfg.conf"
+    const-string v3, "/sdcard/mpv/mpvfg.conf"
     const/4 v4, 0x0
     invoke-direct {v2, v3, v4}, Ljava/io/FileWriter;-><init>(Ljava/lang/String;Z)V
     invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
@@ -1049,7 +1049,7 @@
 
     new-instance v4, Landroid/widget/TextView;
     invoke-direct {v4, p0}, Landroid/widget/TextView;-><init>(Landroid/content/Context;)V
-    const-string v5, "SVP-Vulkan GPU MEMC  \u2022  Live Config"
+    const-string v5, "MEMC-Vulkan GPU MEMC  \u2022  Live Config"
     invoke-virtual {v4, v5}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
     const v5, -0x65614e
     invoke-virtual {v4, v5}, Landroid/widget/TextView;->setTextColor(I)V
@@ -1354,7 +1354,7 @@
     invoke-virtual {v4, v5, v6, v6, v6}, Landroid/widget/LinearLayout$LayoutParams;->setMargins(IIII)V
     invoke-virtual {v8, v3, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
 
-    const-string v3, "Edit lsfg.conf (Text Editor)"
+    const-string v3, "Edit mpvfg.conf (Text Editor)"
     const/16 v4, 0x68
     const v5, -0xdcdfc3
     const v6, -0x4c5701
@@ -1389,7 +1389,7 @@
 .method private openConfExternal()V
     .locals 7
     new-instance v0, Ljava/io/File;
-    const-string v1, "/sdcard/mpv/lsfg.conf"
+    const-string v1, "/sdcard/mpv/mpvfg.conf"
     invoke-direct {v0, v1}, Ljava/io/File;-><init>(Ljava/lang/String;)V
     invoke-virtual {v0}, Ljava/io/File;->exists()Z
     move-result v1
@@ -1467,7 +1467,7 @@
     new-instance v4, Landroid/app/AlertDialog$Builder;
     const v5, 0x1030226
     invoke-direct {v4, p0, v5}, Landroid/app/AlertDialog$Builder;-><init>(Landroid/content/Context;I)V
-    const-string v5, "Edit lsfg.conf"
+    const-string v5, "Edit mpvfg.conf"
     invoke-virtual {v4, v5}, Landroid/app/AlertDialog$Builder;->setTitle(Ljava/lang/CharSequence;)Landroid/app/AlertDialog$Builder;
     invoke-virtual {v4, v3}, Landroid/app/AlertDialog$Builder;->setView(Landroid/view/View;)Landroid/app/AlertDialog$Builder;
     const-string v5, "Save"
@@ -1496,13 +1496,13 @@
     invoke-direct {v1, v2}, Ljava/io/File;-><init>(Ljava/lang/String;)V
     invoke-virtual {v1}, Ljava/io/File;->mkdirs()Z
     new-instance v1, Ljava/io/FileWriter;
-    const-string v2, "/sdcard/mpv/lsfg.conf"
+    const-string v2, "/sdcard/mpv/mpvfg.conf"
     invoke-direct {v1, v2}, Ljava/io/FileWriter;-><init>(Ljava/lang/String;)V
     invoke-virtual {v1, v0}, Ljava/io/FileWriter;->write(Ljava/lang/String;)V
     invoke-virtual {v1}, Ljava/io/FileWriter;->close()V
     invoke-direct {p0}, Lcom/svp/mpvfg/FgSettingsActivity;->loadConfig()V
     invoke-direct {p0}, Lcom/svp/mpvfg/FgSettingsActivity;->syncViewsFromState()V
-    const-string v1, "Saved /sdcard/mpv/lsfg.conf"
+    const-string v1, "Saved /sdcard/mpv/mpvfg.conf"
     const/4 v2, 0x0
     invoke-static {p0, v1, v2}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
     move-result-object v1
@@ -1511,7 +1511,7 @@
     .catch Ljava/lang/Throwable; {:try_start_wr .. :try_end_wr} :catch_wr
     return-void
     :catch_wr
-    const-string v1, "Failed to save lsfg.conf"
+    const-string v1, "Failed to save mpvfg.conf"
     const/4 v2, 0x1
     invoke-static {p0, v1, v2}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
     move-result-object v1

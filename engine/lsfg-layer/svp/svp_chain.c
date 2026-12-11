@@ -916,7 +916,7 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
     pthread_mutex_unlock(&V.qmu);
     svp_fn.DestroyCommandPool(V.dev, tmp_cp, NULL);
 
-    VLOG("[SVP-VK] mpvFG Smart-L0 + Eco-FP16 ready (hwTimer=%d, period=%.2fns): L0=%ux%u, MV_8x8=%ux%u",
+    VLOG("[MEMC-VK] Phase 5 Eco-FP16 + GPU Telemetry ready (hwTimer=%d, period=%.2fns): L0=%ux%u, MV_8x8=%ux%u",
          c->has_timer, c->ts_period_ns,
          c->pyr_ext[0].width, c->pyr_ext[0].height,
          c->pyr_ext[2].width, c->pyr_ext[2].height);
@@ -1062,7 +1062,7 @@ void svp_chain_shared(svp_chain *c, VkCommandBuffer cb, uint64_t frame_idx) {
                         snprintf(mstr, sizeof(mstr), "auto->%s[LOCKED]", det ? "movie" : "anime");
                         if (!c->auto_logged_lock && scnt > 0u) {
                             c->auto_logged_lock = 1;
-                            VLOG("[SVP-AUTO] LOCKED -> %s (anime_prob=%.0f%% | flat=%.0f%%, grain=%.0f%%, ink=%.0f%%, dup12=%.0f%%, n=%u)",
+                            VLOG("[MEMC-AUTO] LOCKED -> %s (anime_prob=%.0f%% | flat=%.0f%%, grain=%.0f%%, ink=%.0f%%, dup12=%.0f%%, n=%u)",
                                  det ? "MOVIE" : "ANIME", aprob * 100.0f,
                                  (sf[14] / (float)scnt) * 100.0f, (sf[15] / (float)scnt) * 100.0f,
                                  (sf[16] / (float)scnt) * 100.0f, ((float)dcnt / (float)scnt) * 100.0f, scnt);
@@ -1074,10 +1074,10 @@ void svp_chain_shared(svp_chain *c, VkCommandBuffer cb, uint64_t frame_idx) {
                         snprintf(mstr, sizeof(mstr), "auto[VOTE %d/%ds a=%.0f%%]", vs, as, aprob * 100.0f);
                     }
                 } else snprintf(mstr, sizeof(mstr), "%s", c->algo == 2 ? "auto" : (c->algo ? "movie" : "anime"));
-                VLOG("[SVP-LOAD] Mode=%s | GPU_SVP=%.2fms/f (ME=%.2fms+Warp=%.2fms) | GPU_Duty=%.1f%% | CPU=%.1f%% | %s",
+                VLOG("[MEMC-LOAD] Mode=%s | GPU_MEMC=%.2fms/f (ME=%.2fms+Warp=%.2fms) | GPU_Duty=%.1f%% | CPU=%.1f%% | %s",
                      mstr, avg_tot, avg_me, avg_warp, gpu_duty, cpu_pct, pwr_buf);
             } else {
-                VLOG("[SVP-LOAD] App_CPU=%.1f%% (%ld-core) | %s", cpu_pct, ncores, pwr_buf);
+                VLOG("[MEMC-LOAD] App_CPU=%.1f%% (%ld-core) | %s", cpu_pct, ncores, pwr_buf);
             }
 
             c->prof_last_log_s     = now_s;

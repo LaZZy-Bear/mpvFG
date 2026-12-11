@@ -14,7 +14,7 @@ static inline int lsfg_log_on(void) {
     int v = atomic_load(&g_lsfg_log);
     if (v >= 0) return v;
     int en = 0;
-    FILE *cf = fopen("/sdcard/mpv/lsfg.conf", "r");
+    FILE *cf = fopen("/sdcard/mpv/mpvfg.conf", "r");
     if (cf) {
         char ln[128u];
         while (fgets(ln, sizeof(ln), cf)) {
@@ -29,16 +29,16 @@ static inline int lsfg_log_on(void) {
 
 #define VLOG(...) do { \
     if (lsfg_log_on()) { \
-        __android_log_print(ANDROID_LOG_INFO, "LSFG_LAYER", __VA_ARGS__); \
-        FILE *lf_ = fopen("/sdcard/mpv/lsfg_log.txt", "a"); \
-        if (lf_) { fprintf(lf_, "[LSFG] "); fprintf(lf_, __VA_ARGS__); fprintf(lf_, "\n"); fclose(lf_); } \
+        __android_log_print(ANDROID_LOG_INFO, "MPVFG_LAYER", __VA_ARGS__); \
+        FILE *lf_ = fopen("/sdcard/mpv/mpvfg_log.txt", "a"); \
+        if (lf_) { fprintf(lf_, "[mpvFG] "); fprintf(lf_, __VA_ARGS__); fprintf(lf_, "\n"); fclose(lf_); } \
     } \
 } while (0)
 #define VRED(...) do { \
     if (lsfg_log_on()) { \
-        __android_log_print(ANDROID_LOG_ERROR, "LSFG_LAYER", __VA_ARGS__); \
-        FILE *lf_ = fopen("/sdcard/mpv/lsfg_log.txt", "a"); \
-        if (lf_) { fprintf(lf_, "[LSFG ERR] "); fprintf(lf_, __VA_ARGS__); fprintf(lf_, "\n"); fclose(lf_); } \
+        __android_log_print(ANDROID_LOG_ERROR, "MPVFG_LAYER", __VA_ARGS__); \
+        FILE *lf_ = fopen("/sdcard/mpv/mpvfg_log.txt", "a"); \
+        if (lf_) { fprintf(lf_, "[mpvFG ERR] "); fprintf(lf_, __VA_ARGS__); fprintf(lf_, "\n"); fclose(lf_); } \
     } \
 } while (0)
 

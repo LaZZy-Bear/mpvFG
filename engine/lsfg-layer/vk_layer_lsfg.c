@@ -369,10 +369,10 @@ static int rebuild_fg_chain(VkExtent2D ext, int flow, int scale_pct) {
     destroy_fg_chain();
     if (G.dll_state == 0) {
         const char *dll = getenv("DM_LSFG_DLL");
-        if (!dll || !*dll) dll = (access("SVP-Vulkan-Builtin", R_OK) == 0 ? "SVP-Vulkan-Builtin" : "SVP-Vulkan-Builtin");
+        if (!dll || !*dll) dll = (access("MEMC-Vulkan-Builtin", R_OK) == 0 ? "MEMC-Vulkan-Builtin" : "MEMC-Vulkan-Builtin");
         int r = lsfg_dll_load(dll, &G.mods);
         if (r != LSFG_OK) {
-            VRED("Failed to load SVP-Vulkan at %s: %s", dll, lsfg_status_name(r));
+            VRED("Failed to load MEMC-Vulkan at %s: %s", dll, lsfg_status_name(r));
             G.dll_state = -1; return 0;
         }
         VLOG("Loaded %d shaders from %s", G.mods.n, dll);
@@ -410,7 +410,7 @@ static int rebuild_fg_chain(VkExtent2D ext, int flow, int scale_pct) {
     G.active_sw_ext = ext;
     G.active_flow   = flow;
     G.active_scale  = scale_pct;
-    VLOG("LSFG+FSR ready: Screen %ux%u -> Chain %ux%u (scale=%d%%, flow=%d%%, fsr=%d, sharp=%d%%, sub_shield=%d)",
+    VLOG("MEMC+FSR ready: Screen %ux%u -> Chain %ux%u (scale=%d%%, flow=%d%%, fsr=%d, sharp=%d%%, sub_shield=%d)",
          ext.width, ext.height, proc_ext.width, proc_ext.height, scale_pct, flow,
          atomic_load(&g_fsr), atomic_load(&g_sharp), atomic_load(&g_sub_shield));
     return 1;

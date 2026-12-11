@@ -152,7 +152,7 @@ void main() {
         vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)
     );
 
-    float rad1 = (pc.level_idx == 3) ? (pc.scale_px * 2.2) : ((best_sad > 0.04) ? 4.5 : 3.0);
+    float rad1 = (pc.level_idx == 3) ? (pc.scale_px * 2.2) : 3.0;
     vec2 center_v = best_v;
     for (int i = 0; i < 6; i++) {
         vec2 cv = clamp(center_v + k_hex[i] * rad1, vec2(-180.0), vec2(180.0));
