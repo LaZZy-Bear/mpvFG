@@ -57,4 +57,6 @@ See [`assets/mpv.conf.example`](assets/mpv.conf.example) for a clean starting co
 
 ## Credits & License
 - **Mod & MEMC-Vulkan Engine:** [LaZZyBear](https://github.com/LaZZy-Bear)
-- **Upstream Player:** [mpvRx](https://github.com/riteshpandit) & [mpv](https://mpv.io/)
+- **Upstream Player:** [mpvRx](https://github.com/riteshpandit) & [mpv](https://mpv.io/) (GPL)
+- **Vulkan Layer Scaffolding:** Initial Vulkan layer structure based on **lsfg-vk** (MIT License). All frame-generation shaders and the **MEMC-Vulkan** compute engine in this repository are independently implemented from scratch.
+- **License Notes:** Upstream GPL/LGPL components (`mpvRx`, `mpv`, `FFmpeg`) remain under their respective open-source licenses, and original MIT license attribution is retained for the `lsfg-vk` layer scaffolding.
