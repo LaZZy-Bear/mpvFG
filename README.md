@@ -6,12 +6,16 @@ A custom Android video player mod based on **mpvRx** and **mpv**, featuring an i
 
 ## Key Features
 
-- **MEMC-Vulkan GPU Frame Generation (Eco-FP16):** Custom Vulkan Compute MEMC engine written from scratch with FP16 shaders, Global Camera Pan compensation, Smart Sparse L0 foreground refinement, and **Subtitle Shield**.
+- **Dual MEMC Quality Modes (`quality=0/1`):**
+  - **Eco (`quality=0`):** Fast L3 -> L2 hierarchical block matching paired with **5-Tap L0 Micro-Patch & 4-Neighbor Edge-Snap** refinement (~2 ms/frame on Mali-G615) for sharp object boundaries at minimal GPU load.
+  - **Ultra (`quality=1`):** Full 3-level **L3 -> L2 -> L1 (100%)** motion estimation with 4x finer vector & occlusion grids.
+- **Strong Photometric Artifact Masking:** Per-pixel color consistency fallback in Movie mode prevents broken lines and datamosh artifacts during fast motion or occlusions.
+- **3-Mode Subtitle Shield (`sub_shield=0/1/2`):** Choose between **Off**, **Bottom Only (Subtitles)**, or **Full Screen (UI + Subs)** directly from Settings.
 - **One-Shot Auto-Detect (`algo=auto`):** Skips intros, samples L0 frames for film grain / 12fps anime cadence, and permanently locks the optimal mode (`anime` or `movie`) with 0% ongoing classifier overhead.
 - **Native Hardware 10-bit (`P010`) Decoding:** Fixes the swapped `COLOR_FormatYUVP010` (`0x36`) to `AV_PIX_FMT_P010LE` (`0x9e`) mapping in `libavcodec.so` so Android MediaCodec outputs true 10-bit `P010` frames directly into `libplacebo` over Vulkan.
 - **Native 10-bit Passthrough:** When Frame Generation is disabled (`on=0`), the Vulkan layer completely bypasses swapchain interception to preserve native 10-bit output.
 - **1-Tap Dual Editable Profiles:** Switch between **Frame Gen (8-bit)** and **True 10-bit (Cinema)** from **Settings -> Frame Generation**, backed by two user-editable profile files.
-- **In-App Settings & Config Editor:** Native Material 3 settings UI with separate **Multiplier (2x-5x)** and **Target FPS (Off / 60 / 90 / 120)** controls, automatic display refresh-rate detection (`60 / 90 / 120 / 144 Hz`), and a built-in dark monospace editor for `/sdcard/mpv/mpvfg.conf`.
+- **In-App Settings & Config Editor:** Native Material 3 settings UI with **MEMC Quality**, **Subtitle Shield (3-mode)**, **Multiplier (2x-5x)**, **Target FPS (Off / 60 / 90 / 120)**, automatic display refresh-rate detection (`60 / 90 / 120 / 144 Hz`), and a built-in dark monospace editor for `/sdcard/mpv/mpvfg.conf`.
 
 ---
 

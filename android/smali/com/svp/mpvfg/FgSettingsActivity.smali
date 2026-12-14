@@ -21,9 +21,11 @@
 .field private fSmooth:I
 .field private fLog:I
 .field private fHz:I
+.field private fQuality:I
 
 .field private swOn:Landroid/widget/Switch;
 .field private spAlgo:Landroid/widget/Spinner;
+.field private spQuality:Landroid/widget/Spinner;
 .field private spMult:Landroid/widget/Spinner;
 .field private spTarget:Landroid/widget/Spinner;
 .field private spHz:Landroid/widget/Spinner;
@@ -32,7 +34,7 @@
 .field private swFsr:Landroid/widget/Switch;
 .field private sbSharp:Landroid/widget/SeekBar;
 .field private tvSharp:Landroid/widget/TextView;
-.field private swSub:Landroid/widget/Switch;
+.field private spSub:Landroid/widget/Spinner;
 .field private sbDelay:Landroid/widget/SeekBar;
 .field private tvDelay:Landroid/widget/TextView;
 .field private sbScan:Landroid/widget/SeekBar;
@@ -325,6 +327,8 @@
     iput v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fLog:I
     const/16 v0, 0x78
     iput v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fHz:I
+    const/4 v0, 0x0
+    iput v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fQuality:I
     return-void
 .end method
 
@@ -502,8 +506,16 @@
     const-string v6, "hz"
     invoke-virtual {v4, v6}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v6
-    if-eqz v6, :loop_rd
+    if-eqz v6, :cond_k13
     iput v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fHz:I
+    goto :loop_rd
+
+    :cond_k13
+    const-string v6, "quality"
+    invoke-virtual {v4, v6}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v6
+    if-eqz v6, :loop_rd
+    iput v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fQuality:I
     goto :loop_rd
 
     :cond_eof
@@ -551,6 +563,15 @@
     const-string v3, "movie"
     :cond_al_end
     invoke-virtual {v1, v3}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    const-string v2, "\n"
+    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    const-string v2, "quality="
+    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    iget-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spQuality:Landroid/widget/Spinner;
+    invoke-virtual {v2}, Landroid/widget/Spinner;->getSelectedItemPosition()I
+    move-result v2
+    invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
     const-string v2, "\n"
     invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
@@ -644,8 +665,8 @@
 
     const-string v2, "sub_shield="
     invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-    iget-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->swSub:Landroid/widget/Switch;
-    invoke-virtual {v2}, Landroid/widget/Switch;->isChecked()Z
+    iget-object v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spSub:Landroid/widget/Spinner;
+    invoke-virtual {v2}, Landroid/widget/Spinner;->getSelectedItemPosition()I
     move-result v2
     invoke-virtual {v1, v2}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
     const-string v2, "\n"
@@ -762,6 +783,13 @@
     :cond_sa_set
     iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spAlgo:Landroid/widget/Spinner;
     invoke-virtual {v0, v2}, Landroid/widget/Spinner;->setSelection(I)V
+    iget v1, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fQuality:I
+    const/4 v2, 0x0
+    if-eqz v1, :cond_sq0
+    const/4 v2, 0x1
+    :cond_sq0
+    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spQuality:Landroid/widget/Spinner;
+    invoke-virtual {v0, v2}, Landroid/widget/Spinner;->setSelection(I)V
 
     iget v1, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fMult:I
     add-int/lit8 v2, v1, -0x2
@@ -847,13 +875,16 @@
     iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->sbSharp:Landroid/widget/SeekBar;
     invoke-virtual {v0, v1}, Landroid/widget/SeekBar;->setProgress(I)V
 
-    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->swSub:Landroid/widget/Switch;
-    iget v1, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fSub:I
+    iget v2, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fSub:I
+    if-gez v2, :cond_sub_hi
     const/4 v2, 0x0
-    if-eqz v1, :cond_sub0
-    const/4 v2, 0x1
-    :cond_sub0
-    invoke-virtual {v0, v2}, Landroid/widget/Switch;->setChecked(Z)V
+    :cond_sub_hi
+    const/4 v0, 0x2
+    if-le v2, v0, :cond_sub_set
+    const/4 v2, 0x2
+    :cond_sub_set
+    iget-object v0, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spSub:Landroid/widget/Spinner;
+    invoke-virtual {v0, v2}, Landroid/widget/Spinner;->setSelection(I)V
 
     iget v1, p0, Lcom/svp/mpvfg/FgSettingsActivity;->fDelay:I
     if-gez v1, :cond_dl1
@@ -1143,6 +1174,19 @@
     move-result-object v5
     iput-object v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spAlgo:Landroid/widget/Spinner;
 
+    const/4 v4, 0x2
+    new-array v5, v4, [Ljava/lang/String;
+    const/4 v6, 0x0
+    const-string v7, "Eco (L2 + 5-Tap L0)"
+    aput-object v7, v5, v6
+    const/4 v6, 0x1
+    const-string v7, "Ultra (True L1 100%)"
+    aput-object v7, v5, v6
+    const-string v6, "MEMC Quality"
+    invoke-direct {p0, v2, v6, v5}, Lcom/svp/mpvfg/FgSettingsActivity;->mkSpinner(Landroid/widget/LinearLayout;Ljava/lang/String;[Ljava/lang/String;)Landroid/widget/Spinner;
+    move-result-object v5
+    iput-object v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spQuality:Landroid/widget/Spinner;
+
     const/4 v4, 0x4
     new-array v5, v4, [Ljava/lang/String;
     const/4 v6, 0x0
@@ -1228,10 +1272,21 @@
     move-result-object v4
     iput-object v4, p0, Lcom/svp/mpvfg/FgSettingsActivity;->sbSharp:Landroid/widget/SeekBar;
 
-    const-string v4, "Subtitle Shield (Protect Subtitles)"
-    invoke-direct {p0, v2, v4}, Lcom/svp/mpvfg/FgSettingsActivity;->mkSwitch(Landroid/widget/LinearLayout;Ljava/lang/String;)Landroid/widget/Switch;
-    move-result-object v4
-    iput-object v4, p0, Lcom/svp/mpvfg/FgSettingsActivity;->swSub:Landroid/widget/Switch;
+    const/4 v4, 0x3
+    new-array v5, v4, [Ljava/lang/String;
+    const/4 v6, 0x0
+    const-string v7, "Off"
+    aput-object v7, v5, v6
+    const/4 v6, 0x1
+    const-string v7, "Bottom Only (Subtitles)"
+    aput-object v7, v5, v6
+    const/4 v6, 0x2
+    const-string v7, "Full Screen (UI + Subs)"
+    aput-object v7, v5, v6
+    const-string v6, "Subtitle Shield"
+    invoke-direct {p0, v2, v6, v5}, Lcom/svp/mpvfg/FgSettingsActivity;->mkSpinner(Landroid/widget/LinearLayout;Ljava/lang/String;[Ljava/lang/String;)Landroid/widget/Spinner;
+    move-result-object v5
+    iput-object v5, p0, Lcom/svp/mpvfg/FgSettingsActivity;->spSub:Landroid/widget/Spinner;
 
     # CARD 3: AUTO-DETECT & MOTION
     const-string v3, "AUTO-DETECT & MOTION"

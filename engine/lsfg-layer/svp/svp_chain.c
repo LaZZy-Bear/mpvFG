@@ -7,7 +7,8 @@
 extern _Atomic int g_auto_delay;
 extern _Atomic int g_auto_scan;
 
-#define SVP_ME_LEVELS  2u
+#define SVP_ME_LEVELS  3u
+extern int lsfg_cfg_quality;
 #define SVP_PROF_SLOTS 8u
 
 typedef struct {
@@ -324,7 +325,9 @@ struct svp_chain {
     VkDescriptorSetLayout dsl_me_smooth;
     VkPipelineLayout      pl_me_smooth;
     VkPipeline            pipe_me_smooth;
-    VkDescriptorSet       ds_me_smooth[2u][2u];
+    VkDescriptorSet       ds_me_smooth[2u][SVP_ME_LEVELS][2u];
+    uint32_t me_levels;
+    uint32_t base_lv;
 
     VkDescriptorSetLayout dsl_me_fb;
     VkPipelineLayout      pl_me_fb;
@@ -561,6 +564,9 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
         }
     }
 
+    c->quality   = lsfg_cfg_quality ? 1 : 0;
+    c->me_levels = c->quality ? 3u : 2u;
+    c->base_lv   = c->quality ? 1u : 2u;
     uint32_t cw = ext.width, ch = ext.height;
     for (uint32_t lv = 0u; lv < SVP_PYR_LEVELS; lv++) {
         c->pyr_ext[lv].width  = cw < 4u ? 4u : cw;
@@ -581,8 +587,8 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
                 svp_chain_free(c); return NULL;
             }
         }
-        for (uint32_t mlv = 0u; mlv < SVP_ME_LEVELS; mlv++) {
-            VkExtent2D m_ext = c->pyr_ext[mlv + 2u];
+        for (uint32_t mlv = 0u; mlv < c->me_levels; mlv++) {
+            VkExtent2D m_ext = c->pyr_ext[mlv + c->base_lv];
             if (!svp_alloc_img(m_ext, VK_FORMAT_R16G16B16A16_SFLOAT, img_usage,
                                &c->mv_tmp_img[s][mlv], &c->mv_tmp_mem[s][mlv], &c->mv_tmp_view[s][mlv]) ||
                 !svp_alloc_img(m_ext, VK_FORMAT_R16G16B16A16_SFLOAT, img_usage,
@@ -592,8 +598,8 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
         }
     }
 
-    if (!svp_alloc_img(c->pyr_ext[2], VK_FORMAT_R16G16B16A16_SFLOAT, img_usage, &c->occ_img, &c->occ_mem, &c->occ_view) ||
-        !svp_alloc_img(c->pyr_ext[2], VK_FORMAT_R16G16B16A16_SFLOAT, img_usage, &c->mv_hist_img, &c->mv_hist_mem, &c->mv_hist_view)) {
+    if (!svp_alloc_img(c->pyr_ext[c->base_lv], VK_FORMAT_R16G16B16A16_SFLOAT, img_usage, &c->occ_img, &c->occ_mem, &c->occ_view) ||
+        !svp_alloc_img(c->pyr_ext[c->base_lv], VK_FORMAT_R16G16B16A16_SFLOAT, img_usage, &c->mv_hist_img, &c->mv_hist_mem, &c->mv_hist_view)) {
         svp_chain_free(c); return NULL;
     }
 
@@ -631,7 +637,7 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
     };
     VkDescriptorPoolCreateInfo dpi = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = 96u,
+        .maxSets = 160u,
         .poolSizeCount = 4u,
         .pPoolSizes = ps
     };
@@ -776,13 +782,14 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
         vk.vkUpdateDescriptorSets(V.dev, 7u, w_pan, 0u, NULL);
 
         ai.pSetLayouts = &c->dsl_me_search;
-        for (uint32_t mlv = 0u; mlv < SVP_ME_LEVELS; mlv++) {
-            uint32_t tex_lv = (mlv == 1u) ? 3u : 1u;
+        for (uint32_t mlv = 0u; mlv < c->me_levels; mlv++) {
+            uint32_t pyr_lv = mlv + c->base_lv;
+            uint32_t tex_lv = (pyr_lv == 3u) ? 3u : (pyr_lv - 1u);
             for (uint32_t dir = 0u; dir < 2u; dir++) {
                 if (vk.vkAllocateDescriptorSets(V.dev, &ai, &c->ds_me_search[s][mlv][dir]) != VK_SUCCESS) { svp_chain_free(c); return NULL; }
                 uint32_t src_slot = (dir == 0u) ? prev : s;
                 uint32_t ref_slot = (dir == 0u) ? s    : prev;
-                VkImageView par_v = (mlv == 0u) ? c->mv_view[dir][1u] : c->dummy_mv_view;
+                VkImageView par_v = (mlv + 1u < c->me_levels) ? c->mv_view[dir][mlv + 1u] : c->dummy_mv_view;
 
                 VkDescriptorImageInfo ii_msrc = { .imageView = c->pyr_view[src_slot][tex_lv], .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
                 VkDescriptorImageInfo ii_mref = { .imageView = c->pyr_view[ref_slot][tex_lv], .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
@@ -802,33 +809,38 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
         }
 
         ai.pSetLayouts = &c->dsl_me_smooth;
-        for (uint32_t dir = 0u; dir < 2u; dir++) {
-            if (vk.vkAllocateDescriptorSets(V.dev, &ai, &c->ds_me_smooth[s][dir]) != VK_SUCCESS) { svp_chain_free(c); return NULL; }
-            uint32_t src_slot = (dir == 0u) ? prev : s;
-            VkDescriptorImageInfo ii_inm  = { .imageView = c->mv_tmp_view[dir][1u],  .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
-            VkDescriptorImageInfo ii_sle  = { .imageView = c->pyr_view[src_slot][3], .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
-            VkDescriptorImageInfo ii_outm = { .imageView = c->mv_view[dir][1u],      .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
-            VkWriteDescriptorSet w_sm[4u] = {
-                { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][dir], .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,       .pImageInfo = &ii_samp },
-                { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][dir], .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii_inm  },
-                { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][dir], .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii_sle  },
-                { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][dir], .dstBinding = 3u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii_outm }
-            };
-            vk.vkUpdateDescriptorSets(V.dev, 4u, w_sm, 0u, NULL);
+        for (uint32_t mlv = 1u; mlv < c->me_levels; mlv++) {
+            uint32_t pyr_lv = mlv + c->base_lv;
+            for (uint32_t dir = 0u; dir < 2u; dir++) {
+                if (vk.vkAllocateDescriptorSets(V.dev, &ai, &c->ds_me_smooth[s][mlv][dir]) != VK_SUCCESS) { svp_chain_free(c); return NULL; }
+                uint32_t src_slot = (dir == 0u) ? prev : s;
+                VkDescriptorImageInfo ii_inm  = { .imageView = c->mv_tmp_view[dir][mlv],       .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+                VkDescriptorImageInfo ii_sle  = { .imageView = c->pyr_view[src_slot][pyr_lv],  .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+                VkDescriptorImageInfo ii_outm = { .imageView = c->mv_view[dir][mlv],           .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+                VkWriteDescriptorSet w_sm[4u] = {
+                    { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][mlv][dir], .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,       .pImageInfo = &ii_samp },
+                    { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][mlv][dir], .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii_inm  },
+                    { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][mlv][dir], .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &ii_sle  },
+                    { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_smooth[s][mlv][dir], .dstBinding = 3u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii_outm }
+                };
+                vk.vkUpdateDescriptorSets(V.dev, 4u, w_sm, 0u, NULL);
+            }
         }
 
         ai.pSetLayouts = &c->dsl_me_fb;
         if (vk.vkAllocateDescriptorSets(V.dev, &ai, &c->ds_me_fb[s]) != VK_SUCCESS) { svp_chain_free(c); return NULL; }
         VkDescriptorImageInfo ii_tf = { .imageView = c->mv_tmp_view[0][0], .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
         VkDescriptorImageInfo ii_tb = { .imageView = c->mv_tmp_view[1][0], .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
-        VkDescriptorImageInfo ii_of = { .imageView = c->mv_view[0][0],     .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
-        VkDescriptorImageInfo ii_ob = { .imageView = c->mv_view[1][0],     .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo ii_of  = { .imageView = c->mv_view[0][0],             .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo ii_ob  = { .imageView = c->mv_view[1][0],             .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo ii_pfb = { .imageView = c->pyr_view[prev][c->base_lv],.imageLayout = VK_IMAGE_LAYOUT_GENERAL };
+        VkDescriptorImageInfo ii_cfb = { .imageView = c->pyr_view[s][c->base_lv],   .imageLayout = VK_IMAGE_LAYOUT_GENERAL };
         VkWriteDescriptorSet w_fb[10u] = {
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,        .pImageInfo  = &ii_samp },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  .pImageInfo  = &ii_tf   },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  .pImageInfo  = &ii_tb   },
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 3u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  .pImageInfo  = &ii_pl2  },
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 4u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  .pImageInfo  = &ii_cl2  },
+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 3u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  .pImageInfo  = &ii_pfb  },
+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 4u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,  .pImageInfo  = &ii_cfb  },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 5u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_ssbo },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 6u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  .pImageInfo  = &ii_of   },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = c->ds_me_fb[s], .dstBinding = 7u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,  .pImageInfo  = &ii_ob   },
@@ -900,7 +912,7 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
             vka_img_barrier(cb, c->pyr_img[s][lv], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             vk.vkCmdClearColorImage(cb, c->pyr_img[s][lv], VK_IMAGE_LAYOUT_GENERAL, &zc, 1u, &zr);
         }
-        for (uint32_t mlv = 0u; mlv < SVP_ME_LEVELS; mlv++) {
+        for (uint32_t mlv = 0u; mlv < c->me_levels; mlv++) {
             vka_img_barrier(cb, c->mv_tmp_img[s][mlv], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             vk.vkCmdClearColorImage(cb, c->mv_tmp_img[s][mlv], VK_IMAGE_LAYOUT_GENERAL, &zc, 1u, &zr);
             vka_img_barrier(cb, c->mv_img[s][mlv], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
@@ -916,16 +928,18 @@ svp_chain *svp_chain_new(VkExtent2D ext, float flow_scale,
     pthread_mutex_unlock(&V.qmu);
     svp_fn.DestroyCommandPool(V.dev, tmp_cp, NULL);
 
-    VLOG("[MEMC-VK] Phase 5 Eco-FP16 + GPU Telemetry ready (hwTimer=%d, period=%.2fns): L0=%ux%u, MV_8x8=%ux%u",
+    VLOG("[MEMC-VK] %s FP16 + Telemetry ready (hwTimer=%d, period=%.2fns): L0=%ux%u, MV=%ux%u",
+         c->quality ? "Ultra-L1 (100%)" : "Eco-L2 (5-Tap L0)",
          c->has_timer, c->ts_period_ns,
          c->pyr_ext[0].width, c->pyr_ext[0].height,
-         c->pyr_ext[2].width, c->pyr_ext[2].height);
+         c->pyr_ext[c->base_lv].width, c->pyr_ext[c->base_lv].height);
     return c;
 }
 
 int svp_chain_needs_rebuild(const svp_chain *c, int quality, int fp16, int flow) {
-    (void)quality; (void)fp16; (void)flow;
-    return c == NULL;
+    (void)fp16; (void)flow;
+    if (!c) return 1;
+    return c->quality != (quality ? 1 : 0);
 }
 
 void svp_chain_set_params(svp_chain *c, int algo, int sad_cut, int smooth, int uithresh) {
@@ -1152,81 +1166,87 @@ void svp_chain_shared(svp_chain *c, VkCommandBuffer cb, uint64_t frame_idx) {
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 
-    {
-        VkExtent2D e3 = c->pyr_ext[3];
-        uint32_t gx3 = (e3.width + 7u) / 8u, gy3 = (e3.height + 7u) / 8u;
+    for (int mlv_i = (int)c->me_levels - 1; mlv_i >= 1; mlv_i--) {
+        uint32_t mlv    = (uint32_t)mlv_i;
+        uint32_t pyr_lv = mlv + c->base_lv;
+        uint32_t tex_lv = (pyr_lv == 3u) ? 3u : (pyr_lv - 1u);
+        VkExtent2D e_cur = c->pyr_ext[pyr_lv];
+        VkExtent2D e_ref = c->pyr_ext[tex_lv];
+        uint32_t gx = (e_cur.width + 7u) / 8u, gy = (e_cur.height + 7u) / 8u;
+        float sc_px = (pyr_lv == 3u) ? 8.0f : 4.0f;
 
         vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pipe_me_search);
         for (uint32_t dir = 0u; dir < 2u; dir++) {
             SvpMeSearchPush p_ms = {
-                .width = (int32_t)e3.width, .height = (int32_t)e3.height,
-                .inv_w = 1.0f / (float)e3.width, .inv_h = 1.0f / (float)e3.height,
-                .ref_inv_w = 1.0f / (float)e3.width, .ref_inv_h = 1.0f / (float)e3.height,
+                .width = (int32_t)e_cur.width, .height = (int32_t)e_cur.height,
+                .inv_w = 1.0f / (float)e_cur.width, .inv_h = 1.0f / (float)e_cur.height,
+                .ref_inv_w = 1.0f / (float)e_ref.width, .ref_inv_h = 1.0f / (float)e_ref.height,
                 .l0_inv_w = l0_inv_w, .l0_inv_h = l0_inv_h,
-                .scale_px = 8.0f, .dir_sign = (dir == 0u) ? 1.0f : -1.0f,
-                .smooth_str = sm_str, .has_parent = 0, .use_temporal = has_hist, .level_idx = 3
+                .scale_px = sc_px, .dir_sign = (dir == 0u) ? 1.0f : -1.0f,
+                .smooth_str = sm_str, .has_parent = (mlv + 1u < c->me_levels) ? 1 : 0,
+                .use_temporal = has_hist, .level_idx = (int32_t)pyr_lv
             };
-            vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pl_me_search, 0u, 1u, &c->ds_me_search[cur][1u][dir], 0u, NULL);
+            vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pl_me_search, 0u, 1u, &c->ds_me_search[cur][mlv][dir], 0u, NULL);
             svp_fn.CmdPushConstants(cb, c->pl_me_search, VK_SHADER_STAGE_COMPUTE_BIT, 0u, sizeof(p_ms), &p_ms);
-            vk.vkCmdDispatch(cb, gx3, gy3, 1u);
+            vk.vkCmdDispatch(cb, gx, gy, 1u);
         }
-
         svp_mem_barrier(cb,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 
         vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pipe_me_smooth);
         SvpMeSmoothPush p_sm = {
-            .width = (int32_t)e3.width, .height = (int32_t)e3.height,
-            .inv_w = 1.0f / (float)e3.width, .inv_h = 1.0f / (float)e3.height,
+            .width = (int32_t)e_cur.width, .height = (int32_t)e_cur.height,
+            .inv_w = 1.0f / (float)e_cur.width, .inv_h = 1.0f / (float)e_cur.height,
             .smooth_str = sm_str
         };
         for (uint32_t dir = 0u; dir < 2u; dir++) {
-            vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pl_me_smooth, 0u, 1u, &c->ds_me_smooth[cur][dir], 0u, NULL);
+            vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pl_me_smooth, 0u, 1u, &c->ds_me_smooth[cur][mlv][dir], 0u, NULL);
             svp_fn.CmdPushConstants(cb, c->pl_me_smooth, VK_SHADER_STAGE_COMPUTE_BIT, 0u, sizeof(p_sm), &p_sm);
-            vk.vkCmdDispatch(cb, gx3, gy3, 1u);
+            vk.vkCmdDispatch(cb, gx, gy, 1u);
         }
-
         svp_mem_barrier(cb,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
     {
-        VkExtent2D e2 = c->pyr_ext[2];
-        VkExtent2D e1 = c->pyr_ext[1];
-        uint32_t gx2 = (e2.width + 7u) / 8u, gy2 = (e2.height + 7u) / 8u;
+        uint32_t pyr_lv = c->base_lv;
+        uint32_t tex_lv = pyr_lv - 1u;
+        VkExtent2D eb = c->pyr_ext[pyr_lv];
+        VkExtent2D er = c->pyr_ext[tex_lv];
+        uint32_t gxb = (eb.width + 7u) / 8u, gyb = (eb.height + 7u) / 8u;
+        float sc_px = (pyr_lv == 1u) ? 2.0f : 4.0f;
 
         vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pipe_me_search);
         for (uint32_t dir = 0u; dir < 2u; dir++) {
             SvpMeSearchPush p_ms = {
-                .width = (int32_t)e2.width, .height = (int32_t)e2.height,
-                .inv_w = 1.0f / (float)e2.width, .inv_h = 1.0f / (float)e2.height,
-                .ref_inv_w = 1.0f / (float)e1.width, .ref_inv_h = 1.0f / (float)e1.height,
+                .width = (int32_t)eb.width, .height = (int32_t)eb.height,
+                .inv_w = 1.0f / (float)eb.width, .inv_h = 1.0f / (float)eb.height,
+                .ref_inv_w = 1.0f / (float)er.width, .ref_inv_h = 1.0f / (float)er.height,
                 .l0_inv_w = l0_inv_w, .l0_inv_h = l0_inv_h,
-                .scale_px = 4.0f, .dir_sign = (dir == 0u) ? 1.0f : -1.0f,
-                .smooth_str = sm_str, .has_parent = 1, .use_temporal = has_hist, .level_idx = 2
+                .scale_px = sc_px, .dir_sign = (dir == 0u) ? 1.0f : -1.0f,
+                .smooth_str = sm_str, .has_parent = 1, .use_temporal = has_hist, .level_idx = (int32_t)pyr_lv
             };
             vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pl_me_search, 0u, 1u, &c->ds_me_search[cur][0u][dir], 0u, NULL);
             svp_fn.CmdPushConstants(cb, c->pl_me_search, VK_SHADER_STAGE_COMPUTE_BIT, 0u, sizeof(p_ms), &p_ms);
-            vk.vkCmdDispatch(cb, gx2, gy2, 1u);
+            vk.vkCmdDispatch(cb, gxb, gyb, 1u);
         }
-
         svp_mem_barrier(cb,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 
         float bad_lim = 0.085f + 0.14f * ((float)c->sad_cut / 100.0f);
         SvpMeFbPush p_fb = {
-            .width = (int32_t)e2.width, .height = (int32_t)e2.height,
-            .inv_w = 1.0f / (float)e2.width, .inv_h = 1.0f / (float)e2.height,
+            .width = (int32_t)eb.width, .height = (int32_t)eb.height,
+            .inv_w = 1.0f / (float)eb.width, .inv_h = 1.0f / (float)eb.height,
             .l0_inv_w = l0_inv_w, .l0_inv_h = l0_inv_h,
             .smooth_str = sm_str, .bad_sad_lim = bad_lim
         };
         vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pipe_me_fb);
         vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->pl_me_fb, 0u, 1u, &c->ds_me_fb[cur], 0u, NULL);
         svp_fn.CmdPushConstants(cb, c->pl_me_fb, VK_SHADER_STAGE_COMPUTE_BIT, 0u, sizeof(p_fb), &p_fb);
-        vk.vkCmdDispatch(cb, gx2, gy2, 1u);
+        vk.vkCmdDispatch(cb, gxb, gyb, 1u);
 
         svp_mem_barrier(cb,
                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,

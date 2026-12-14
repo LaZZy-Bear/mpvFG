@@ -673,7 +673,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL lsfg_QueuePresentKHR(VkQueue queue, const 
     G.last_present_s = now;
 
     if (!on) { if (G.chain) destroy_fg_chain(); return present_clean(queue, pPresentInfo); }
-    int eff_q    = (quality && (G.dll_state == 0 || G.mods.has_quality)) ? 1 : 0;
+    int eff_q    = quality ? 1 : 0;
     int eff_fp16 = (fp16 || (G.dll_state != 0 && !G.mods.has_fp32)) ? 1 : 0;
     if (!G.chain || G.active_scale != scale_pct ||
         svp_chain_needs_rebuild(G.chain, eff_q, eff_fp16, flow) ||
